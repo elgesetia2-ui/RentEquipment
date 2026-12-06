@@ -158,6 +158,7 @@ object PreviewAuthStore {
         address = obj.optString("address", base.address),
         defaultRentalUnit = obj.optString("defaultRentalUnit", base.defaultRentalUnit),
         businessLogoUri = obj.optString("businessLogoUri", base.businessLogoUri),
+        receiptBannerUri = obj.optString("receiptBannerUri", base.receiptBannerUri),
         qrisUri = obj.optString("qrisUri", base.qrisUri),
         qrisName = obj.optString("qrisName", base.qrisName),
         cashbookRequired = obj.optBoolean("cashbookRequired", base.cashbookRequired),
@@ -181,6 +182,7 @@ object PreviewAuthStore {
       put("address", profile.address)
       put("defaultRentalUnit", profile.defaultRentalUnit)
       put("businessLogoUri", profile.businessLogoUri)
+      put("receiptBannerUri", profile.receiptBannerUri)
       put("qrisUri", profile.qrisUri)
       put("qrisName", profile.qrisName)
       put("cashbookRequired", profile.cashbookRequired)

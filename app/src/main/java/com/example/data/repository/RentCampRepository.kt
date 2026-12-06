@@ -41,6 +41,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -65,6 +66,15 @@ class RentTapRepository(
   )
 
   private val _activeWorkspaceId = MutableStateFlow(PRIMARY_WORKSPACE_ID)
+
+  fun currentAuthUid(): String? = auth.currentUser?.uid
+
+  suspend fun ensureAuthTokenReady(forceRefresh: Boolean = false) {
+    try {
+      auth.currentUser?.getIdToken(forceRefresh)?.await()
+    } catch (_: Exception) {
+    }
+  }
 
   private fun requireUserId(): String =
     auth.currentUser?.uid
@@ -222,51 +232,26 @@ class RentTapRepository(
     var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
     return try {
       val uid = requireUserId()
-      val user = auth.currentUser
       docPath = "users/$uid"
-      val profileSnap = userDoc(uid).get().await()
-      if (profileSnap.exists()) {
-        if (profileSnap.getBoolean("seededDefaultPackages") != true) {
-          seedDefaultPackagesAndMissingProductsIfNeeded(uid)
+      ensureAuthTokenReady(forceRefresh = false)
+      try {
+        seedWorkspaceForUid(uid)
+      } catch (firstErr: Exception) {
+        if (firstErr is CancellationException) throw firstErr
+        val fsErr = generateSequence<Throwable>(firstErr) { it.cause }
+          .filterIsInstance<FirebaseFirestoreException>()
+          .firstOrNull()
+        if ((fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+              fsErr?.code == FirebaseFirestoreException.Code.UNAVAILABLE) &&
+            auth.currentUser?.uid == uid
+        ) {
+          ensureAuthTokenReady(forceRefresh = true)
+          delay(400L)
+          seedWorkspaceForUid(uid)
+        } else {
+          throw firstErr
         }
-        ensurePrimaryAdminAccountExists(uid, profileSnap.toObject(BusinessProfile::class.java))
-        return Result.success(Unit)
       }
-
-      val batch = db.batch()
-      val profile = BusinessProfile(
-        userId = uid,
-        ownerAdminId = "primary_admin",
-        ownerEmail = user?.email.orEmpty(),
-        ownerName = user?.displayName.orEmpty().ifBlank { "Pemilik" },
-        businessName = "",
-        businessCategory = "",
-        phone = "",
-        city = "",
-        address = "",
-        defaultRentalUnit = "Hari",
-        activePaymentMethods = listOf("Tunai", "QRIS", "Transfer"),
-        rewardTiers = emptyList(),
-        seededDemoData = true
-      )
-      batch.set(userDoc(uid), profile.toCreateMap(uid) + mapOf("seededDefaultPackages" to true))
-
-      val adminRef = userDoc(uid).collection("admins").document("primary_admin")
-      batch.set(
-        adminRef,
-        mapOf(
-          "userId" to uid,
-          "name" to profile.ownerName.ifBlank { "Admin / Pemilik" },
-          "email" to normalizeEmail(profile.ownerEmail),
-          "phone" to "",
-          "passwordHash" to "",
-          "primaryWorkspaceId" to PRIMARY_WORKSPACE_ID,
-          "createdAt" to FieldValue.serverTimestamp(),
-          "updatedAt" to FieldValue.serverTimestamp()
-        )
-      )
-
-      batch.commit().await()
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
@@ -274,6 +259,53 @@ class RentTapRepository(
       handleFirestoreError(e, OperationType.WRITE, docPath)
       Result.failure(e)
     }
+  }
+
+  private suspend fun seedWorkspaceForUid(uid: String) {
+    val user = auth.currentUser
+    val profileSnap = userDoc(uid).get().await()
+    if (profileSnap.exists()) {
+      if (profileSnap.getBoolean("seededDefaultPackages") != true) {
+        seedDefaultPackagesAndMissingProductsIfNeeded(uid)
+      }
+      ensurePrimaryAdminAccountExists(uid, profileSnap.toObject(BusinessProfile::class.java))
+      return
+    }
+
+    val batch = db.batch()
+    val profile = BusinessProfile(
+      userId = uid,
+      ownerAdminId = "primary_admin",
+      ownerEmail = user?.email.orEmpty(),
+      ownerName = user?.displayName.orEmpty().ifBlank { "Pemilik" },
+      businessName = "",
+      businessCategory = "",
+      phone = "",
+      city = "",
+      address = "",
+      defaultRentalUnit = "Hari",
+      activePaymentMethods = listOf("Tunai", "QRIS", "Transfer"),
+      rewardTiers = emptyList(),
+      seededDemoData = true
+    )
+    batch.set(userDoc(uid), profile.toCreateMap(uid) + mapOf("seededDefaultPackages" to true))
+
+    val adminRef = userDoc(uid).collection("admins").document("primary_admin")
+    batch.set(
+      adminRef,
+      mapOf(
+        "userId" to uid,
+        "name" to profile.ownerName.ifBlank { "Admin / Pemilik" }.take(100),
+        "email" to normalizeEmail(profile.ownerEmail),
+        "phone" to "",
+        "passwordHash" to "",
+        "primaryWorkspaceId" to PRIMARY_WORKSPACE_ID,
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+      )
+    )
+
+    batch.commit().await()
   }
 
   private fun buildStarterPackages(prodByName: Map<String, Product>): List<ProductPackage> {

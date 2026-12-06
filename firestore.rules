@@ -6,6 +6,14 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
     function isSignedIn() {
       return request.auth != null;
     }
@@ -19,89 +27,292 @@ service cloud.firestore {
     }
 
     function isValidRentUnit(unit) {
-      return unit in ['Menit', 'Jam', 'Hari', 'Pekan', 'Bulan'];
+      return unit in ['Menit', 'Jam', 'Hari', 'Pekan', 'Bulan', 'Item'];
     }
 
-    function isValidOptionalString(data, key, maxLen) {
-      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
     }
 
-    function isValidOptionalBool(data, key) {
-      return !(key in data) || data[key] is bool;
+    function hasImmutableCreatedAt() {
+      return !('createdAt' in existing()) ||
+        (('createdAt' in incoming()) && incoming().createdAt == existing().createdAt);
     }
 
-    function isValidOptionalInt(data, key, minVal, maxVal) {
-      return !(key in data) || (data[key] is int && data[key] >= minVal && data[key] <= maxVal);
+    function isValidBusinessProfile(data, userId) {
+      return data.userId == userId &&
+        !('id' in data) &&
+        data.businessName is string && data.businessName.size() <= 100 &&
+        (!('ownerEmail' in data) || (data.ownerEmail is string && data.ownerEmail.size() <= 150)) &&
+        (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 100)) &&
+        (!('businessCategory' in data) || (data.businessCategory is string && data.businessCategory.size() <= 80)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 100)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 300)) &&
+        (!('defaultRentalUnit' in data) || isValidRentUnit(data.defaultRentalUnit)) &&
+        (!('activePaymentMethods' in data) || (data.activePaymentMethods is list && data.activePaymentMethods.size() <= 15)) &&
+        (!('bankAccounts' in data) || (data.bankAccounts is list && data.bankAccounts.size() <= 30)) &&
+        (!('walletAccounts' in data) || (data.walletAccounts is list && data.walletAccounts.size() <= 30)) &&
+        (!('rewardTiers' in data) || (data.rewardTiers is list && data.rewardTiers.size() <= 20)) &&
+        (!('pointsPerRupiah' in data) || (data.pointsPerRupiah is int && data.pointsPerRupiah >= 0)) &&
+        (!('pointsMinRedeem' in data) || (data.pointsMinRedeem is int && data.pointsMinRedeem >= 0)) &&
+        (!('pointsValidityDays' in data) || (data.pointsValidityDays is int && data.pointsValidityDays >= 0)) &&
+        data.keys().hasOnly([
+          'userId', 'ownerAdminId', 'ownerEmail', 'ownerName', 'businessName',
+          'businessCategory', 'phone', 'city', 'address', 'defaultRentalUnit',
+          'cashbookRequired', 'defaultCashbookId', 'qrisUri', 'qrisName',
+          'businessLogoUri', 'receiptBannerUri', 'activePaymentMethods',
+          'bankAccounts', 'walletAccounts', 'rewardTiers', 'rewardAccumulation',
+          'receiptCustomPrefix', 'receiptNote', 'receiptFooterMessage',
+          'receiptHideLogo', 'receiptHideBusinessName', 'receiptHideAddress',
+          'receiptHideCashier', 'receiptHideCustomerName', 'receiptShowCustomerPhone',
+          'receiptLanguage', 'receiptNumberFormat', 'invoiceLogoUri',
+          'invoiceSignatureUri', 'invoiceNote', 'invoiceHideLogo',
+          'invoiceHideBusinessName', 'invoiceHideAddress', 'invoiceHideCustomerName',
+          'invoiceShowCustomerPhone', 'invoiceShowPaidStamp', 'printerName',
+          'printerPaperWidth', 'pointsEnabled', 'pointsPerRupiah',
+          'pointsMinRedeem', 'pointsValidityDays', 'operatingHours',
+          'reminderHoursBefore', 'reminderMessage', 'seededDemoData',
+          'seededDefaultPackages', 'lastBackupAtMillis', 'createdAt', 'updatedAt'
+        ]);
+    }
+
+    function isValidAdmin(data, userId) {
+      return data.userId == userId &&
+        !('id' in data) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 150)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+        (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 128)) &&
+        (!('primaryWorkspaceId' in data) || (data.primaryWorkspaceId is string && data.primaryWorkspaceId.size() <= 128));
+    }
+
+    function isValidCategory(data, userId) {
+      return data.userId == userId &&
+        !('id' in data) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        (!('imageKey' in data) || (data.imageKey is string && data.imageKey.size() <= 200));
+    }
+
+    function isValidProduct(data, userId) {
+      return data.userId == userId &&
+        !('id' in data) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        (!('categoryId' in data) || (data.categoryId is string && data.categoryId.size() <= 128)) &&
+        (!('categoryName' in data) || (data.categoryName is string && data.categoryName.size() <= 80)) &&
+        data.forRent is bool &&
+        data.forSale is bool &&
+        data.rentPrice is int && data.rentPrice >= 0 && data.rentPrice <= 1000000000 &&
+        isValidRentUnit(data.rentUnit) &&
+        data.salePrice is int && data.salePrice >= 0 && data.salePrice <= 1000000000 &&
+        (!('costPrice' in data) || (data.costPrice is int && data.costPrice >= 0)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+        data.useStock is bool &&
+        data.stock is int && data.stock >= 0 && data.stock <= 1000000 &&
+        data.available is bool &&
+        (!('imageKey' in data) || (data.imageKey is string && data.imageKey.size() <= 600)) &&
+        (!('packagePrices' in data) || (data.packagePrices is list && data.packagePrices.size() <= 25));
+    }
+
+    function isValidPackage(data, userId) {
+      return data.userId == userId &&
+        !('id' in data) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 400)) &&
+        data.price is int && data.price >= 0 && data.price <= 1000000000 &&
+        (!('duration' in data) || (data.duration is int && data.duration >= 1 && data.duration <= 365)) &&
+        isValidRentUnit(data.rentUnit) &&
+        (!('itemNames' in data) || (data.itemNames is list && data.itemNames.size() <= 50)) &&
+        (!('items' in data) || (data.items is list && data.items.size() <= 50)) &&
+        data.available is bool;
+    }
+
+    function isValidCustomer(data, userId) {
+      return data.userId == userId &&
+        !('id' in data) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.phone is string && data.phone.size() >= 1 && data.phone.size() <= 30 &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 300)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+        data.points is int && data.points >= 0 && data.points <= 100000000 &&
+        (!('rewardAccumulation' in data) || (data.rewardAccumulation is int && data.rewardAccumulation >= 0)) &&
+        (!('rewardAccumulationBaseline' in data) || (data.rewardAccumulationBaseline is int && data.rewardAccumulationBaseline >= 0)) &&
+        (!('rewardCycle' in data) || (data.rewardCycle is int && data.rewardCycle >= 0)) &&
+        (!('rewardResetAtMillis' in data) || (data.rewardResetAtMillis is int && data.rewardResetAtMillis >= 0)) &&
+        (!('isMember' in data) || data.isMember is bool) &&
+        (!('rewardVouchers' in data) || (data.rewardVouchers is list && data.rewardVouchers.size() <= 200));
+    }
+
+    function isValidEmployee(data, userId) {
+      return data.userId == userId &&
+        !('id' in data) &&
+        (!('workspaceId' in data) || (data.workspaceId is string && data.workspaceId.size() <= 128)) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.phone is string && data.phone.size() >= 1 && data.phone.size() <= 30 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 150)) &&
+        data.role is string && data.role.size() >= 1 && data.role.size() <= 50 &&
+        (!('permissions' in data) || (data.permissions is list && data.permissions.size() <= 120)) &&
+        (!('accessCodeHash' in data) || (data.accessCodeHash is string && data.accessCodeHash.size() <= 128)) &&
+        data.active is bool &&
+        (!('approved' in data) || data.approved is bool);
+    }
+
+    function isValidPromo(data, userId) {
+      return data.userId == userId &&
+        !('id' in data) &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 40 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.discountType in ['Nominal', 'Persentase'] &&
+        data.discountValue is int && data.discountValue >= 0 && data.discountValue <= 1000000000 &&
+        (!('minTransaction' in data) || (data.minTransaction is int && data.minTransaction >= 0)) &&
+        (!('transactionScope' in data) || (data.transactionScope is string && data.transactionScope.size() <= 50)) &&
+        (!('applyToRent' in data) || data.applyToRent is bool) &&
+        (!('applyToSale' in data) || data.applyToSale is bool) &&
+        (!('applyToMember' in data) || data.applyToMember is bool) &&
+        (!('applyToNewCustomer' in data) || data.applyToNewCustomer is bool) &&
+        (!('followerRequirement' in data) || (data.followerRequirement is string && data.followerRequirement.size() <= 60)) &&
+        (!('appliesTo' in data) || (data.appliesTo is string && data.appliesTo.size() <= 50)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 300)) &&
+        data.active is bool;
+    }
+
+    function isValidCashbook(data, userId) {
+      return data.userId == userId &&
+        !('id' in data) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.balance is int && data.balance >= -10000000000 && data.balance <= 10000000000 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300));
+    }
+
+    function isValidCashEntry(data, userId) {
+      return data.userId == userId &&
+        !('id' in data) &&
+        (!('cashbookId' in data) || (data.cashbookId is string && data.cashbookId.size() <= 128)) &&
+        (!('cashbookName' in data) || (data.cashbookName is string && data.cashbookName.size() <= 100)) &&
+        data.entryType in ['Pemasukan', 'Pengeluaran'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.amount is int && data.amount >= 0 && data.amount <= 10000000000 &&
+        (!('category' in data) || (data.category is string && data.category.size() <= 80)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        data.occurredAtMillis is int && data.occurredAtMillis >= 0;
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.userId == userId &&
+        !('id' in data) &&
+        data.receiptNumber is string && data.receiptNumber.size() >= 1 && data.receiptNumber.size() <= 60 &&
+        data.saleOnly is bool &&
+        data.startMillis is int && data.startMillis >= 0 &&
+        data.endMillis is int && data.endMillis >= 0 &&
+        data.durationValue is int && data.durationValue >= 0 && data.durationValue <= 10000 &&
+        isValidRentUnit(data.rentUnit) &&
+        data.paymentStatus in ['Terhutang', 'Sebagian', 'Lunas'] &&
+        data.transactionStatus in ['Booking', 'Aktif', 'Terlambat', 'Selesai', 'Dibatalkan'] &&
+        data.paidAmount is int && data.paidAmount >= 0 && data.paidAmount <= 10000000000 &&
+        data.subtotal is int && data.subtotal >= 0 && data.subtotal <= 10000000000 &&
+        data.discountAmount is int && data.discountAmount >= 0 && data.discountAmount <= 10000000000 &&
+        data.totalAmount is int && data.totalAmount >= 0 && data.totalAmount <= 10000000000 &&
+        (!('items' in data) || (data.items is list && data.items.size() <= 50)) &&
+        (!('extraFees' in data) || (data.extraFees is list && data.extraFees.size() <= 20)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500));
     }
 
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
 
-      allow create: if isOwner(userId) && isValidId(userId);
-      allow update: if isOwner(userId) && isValidId(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidBusinessProfile(incoming(), userId) &&
+                       (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidBusinessProfile(incoming(), userId) &&
+                       hasImmutableCreatedAt() &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       !incoming().diff(existing()).affectedKeys().hasAny(['userId', 'createdAt']);
+
       allow delete: if false;
 
-      match /categories/{categoryId} {
-        allow read, write: if isOwner(userId) && isValidId(categoryId);
-      }
-      match /products/{productId} {
-        allow read, write: if isOwner(userId) && isValidId(productId);
-      }
-      match /packages/{packageId} {
-        allow read, write: if isOwner(userId) && isValidId(packageId);
-      }
-      match /customers/{customerId} {
-        allow read, write: if isOwner(userId) && isValidId(customerId);
-      }
-      match /employees/{employeeId} {
-        allow read, write: if isOwner(userId) && isValidId(employeeId);
-      }
-      match /promos/{promoId} {
-        allow read, write: if isOwner(userId) && isValidId(promoId);
-      }
-      match /cashbooks/{cashbookId} {
-        allow read, write: if isOwner(userId) && isValidId(cashbookId);
-      }
-      match /cashEntries/{entryId} {
-        allow read, write: if isOwner(userId) && isValidId(entryId);
-      }
-      match /transactions/{transactionId} {
-        allow read, write: if isOwner(userId) && isValidId(transactionId);
-      }
       match /admins/{adminId} {
-        allow read, write: if isOwner(userId) && isValidId(adminId);
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(adminId);
+        allow create: if isOwner(userId) && isValidId(adminId) && isValidAdmin(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(userId) && isValidId(adminId) && isValidAdmin(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
       }
-      match /workspaces/{workspaceId} {
-        allow read, write: if isOwner(userId) && isValidId(workspaceId);
 
-        match /categories/{categoryId} {
-          allow read, write: if isOwner(userId) && isValidId(categoryId);
-        }
-        match /products/{productId} {
-          allow read, write: if isOwner(userId) && isValidId(productId);
-        }
-        match /packages/{packageId} {
-          allow read, write: if isOwner(userId) && isValidId(packageId);
-        }
-        match /customers/{customerId} {
-          allow read, write: if isOwner(userId) && isValidId(customerId);
-        }
-        match /employees/{employeeId} {
-          allow read, write: if isOwner(userId) && isValidId(employeeId);
-        }
-        match /promos/{promoId} {
-          allow read, write: if isOwner(userId) && isValidId(promoId);
-        }
-        match /cashbooks/{cashbookId} {
-          allow read, write: if isOwner(userId) && isValidId(cashbookId);
-        }
-        match /cashEntries/{entryId} {
-          allow read, write: if isOwner(userId) && isValidId(entryId);
-        }
-        match /transactions/{transactionId} {
-          allow read, write: if isOwner(userId) && isValidId(transactionId);
-        }
+      match /categories/{categoryId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(categoryId);
+        allow create: if isOwner(userId) && isValidId(categoryId) && isValidCategory(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(userId) && isValidId(categoryId) && isValidCategory(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
+      }
+
+      match /products/{productId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(productId);
+        allow create: if isOwner(userId) && isValidId(productId) && isValidProduct(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(userId) && isValidId(productId) && isValidProduct(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
+      }
+
+      match /packages/{packageId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(packageId);
+        allow create: if isOwner(userId) && isValidId(packageId) && isValidPackage(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(userId) && isValidId(packageId) && isValidPackage(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
+      }
+
+      match /customers/{customerId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(customerId);
+        allow create: if isOwner(userId) && isValidId(customerId) && isValidCustomer(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(userId) && isValidId(customerId) && isValidCustomer(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
+      }
+
+      match /employees/{employeeId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(employeeId);
+        allow create: if isOwner(userId) && isValidId(employeeId) && isValidEmployee(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(userId) && isValidId(employeeId) && isValidEmployee(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
+      }
+
+      match /promos/{promoId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(promoId);
+        allow create: if isOwner(userId) && isValidId(promoId) && isValidPromo(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(userId) && isValidId(promoId) && isValidPromo(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
+      }
+
+      match /cashbooks/{cashbookId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(cashbookId);
+        allow create: if isOwner(userId) && isValidId(cashbookId) && isValidCashbook(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(userId) && isValidId(cashbookId) && isValidCashbook(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
+      }
+
+      match /cashEntries/{entryId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(entryId);
+        allow create: if isOwner(userId) && isValidId(entryId) && isValidCashEntry(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(userId) && isValidId(entryId) && isValidCashEntry(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
+      }
+
+      match /transactions/{transactionId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(transactionId);
+        allow create: if isOwner(userId) && isValidId(transactionId) && isValidTransaction(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(userId) &&
+                         isValidId(transactionId) &&
+                         isValidTransaction(incoming(), userId) &&
+                         hasImmutableCreatedAt() &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         !incoming().diff(existing()).affectedKeys().hasAny(['userId']) &&
+                         (
+                           existing().transactionStatus != 'Dibatalkan' ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['deleted', 'deletedAtMillis', 'stockDeducted', 'updatedAt'])
+                         );
       }
     }
   }

@@ -137,7 +137,7 @@ fun CompleteGoogleProfileScreen(
       title = "Lengkapi Data Usaha",
       actions = {
         TextButton(
-          onClick = { signOut(credentialManager, scope, onSignedOut) },
+          onClick = onSignedOut,
           enabled = !isSaving
         ) {
           Text("Keluar", color = BurgundyPrimary, fontWeight = FontWeight.SemiBold)

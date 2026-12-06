@@ -38,7 +38,9 @@ import com.example.ui.components.wibCalendar
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,8 +49,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -101,7 +107,10 @@ class RentTapViewModel(
   private val appContext: Context? = null
 ) : ViewModel() {
 
-  private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+  private val _messages = MutableSharedFlow<String>(
+    extraBufferCapacity = 16,
+    onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
+  )
   val messages = _messages.asSharedFlow()
 
   private val _pendingDraftItems = MutableStateFlow<List<TransactionItem>>(emptyList())
@@ -144,13 +153,39 @@ class RentTapViewModel(
     return current
   }
 
+  private val _isInitialSeedDone = MutableStateFlow(isPreviewMode || repository == null)
+  val isInitialSeedDone: StateFlow<Boolean> = _isInitialSeedDone
+
+  private var initialSeedJob: Job? = null
+
   private fun <T> Flow<T>.toUiState(tagName: String, fallbackError: String): StateFlow<UiState<T>> =
     this.map<T, UiState<T>> { UiState.Success(it) }
+      .retryWhen { error, attempt ->
+        val firestoreError = generateSequence(error) { it.cause }
+          .filterIsInstance<FirebaseFirestoreException>()
+          .firstOrNull()
+        val code = firestoreError?.code
+        val isTransient = code == FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+          code == FirebaseFirestoreException.Code.UNAVAILABLE
+        val stillSignedInAsOwner = repository?.currentAuthUid() == currentUserId
+        if (attempt < 3L && isTransient && stillSignedInAsOwner) {
+          Log.w(TAG, "Retrying $tagName after transient Firestore error ($code), attempt=${attempt + 1}")
+          repository?.ensureAuthTokenReady(forceRefresh = true)
+          delay(350L * (attempt + 1L))
+          true
+        } else {
+          false
+        }
+      }
       .catch { error ->
         val firestoreError = generateSequence(error) { it.cause }
           .filterIsInstance<FirebaseFirestoreException>()
           .firstOrNull()
         if (firestoreError == null && error is CancellationException) throw error
+        if (repository != null && repository.currentAuthUid() != currentUserId) {
+          // Sign-out/user-switch in progress; avoid flashing PERMISSION_DENIED error during unmount.
+          return@catch
+        }
         val rootError = firestoreError ?: error
         Log.w(TAG, "Error observing $tagName", rootError)
         emit(UiState.Error(rootError.localizedMessage ?: fallbackError))
@@ -161,6 +196,7 @@ class RentTapViewModel(
         initialValue = UiState.Loading
       )
 
+  @OptIn(ExperimentalCoroutinesApi::class)
   val workspaceState: StateFlow<UiState<RentTapWorkspaceState>> = if (isPreviewMode || repository == null) {
     combine(
       _previewWorkspace,
@@ -180,73 +216,73 @@ class RentTapViewModel(
       initialValue = UiState.Success(currentPreviewSnapshot())
     )
   } else {
-    combine(
-      combine(
-        repository.observeBusinessProfile(),
-        repository.observeCategories(),
-        repository.observeProducts(),
-        repository.observePackages(),
-        repository.observeCustomers()
-      ) { profile, categories, products, packages, customers ->
-        RentTapWorkspaceState(
-          profile = profile,
-          categories = categories,
-          products = products,
-          packages = packages,
-          customers = customers
-        )
-      },
-      combine(
-        repository.observeEmployees(),
-        repository.observePromos(),
-        repository.observeCashbooks(),
-        repository.observeCashEntries(),
-        repository.observeTransactions()
-      ) { employees, promos, cashbooks, cashEntries, transactions ->
-        Triple(employees, promos, Triple(cashbooks, cashEntries, transactions))
-      },
-      combine(
-        repository.observeAdmins(),
-        _activeOperator
-      ) { admins, operator ->
-        Pair(admins, operator)
-      }
-    ) { firstHalf, secondHalf, meta ->
-      val allTransactions = secondHalf.third.third
-      val adminsList = meta.first
-      val currentOperator = meta.second.let { op ->
-        if (op.isAdmin && op.email.isBlank() && adminsList.isNotEmpty()) {
-          val primaryAdmin = adminsList.first()
-          op.copy(
-            displayName = primaryAdmin.name.ifBlank { op.displayName },
-            email = primaryAdmin.email,
-            phone = primaryAdmin.phone,
-            workspaceId = PRIMARY_WORKSPACE_ID
+    _isInitialSeedDone
+      .filter { it }
+      .take(1)
+      .flatMapLatest {
+        combine(
+          combine(
+            repository.observeBusinessProfile(),
+            repository.observeCategories(),
+            repository.observeProducts(),
+            repository.observePackages(),
+            repository.observeCustomers()
+          ) { profile, categories, products, packages, customers ->
+            RentTapWorkspaceState(
+              profile = profile,
+              categories = categories,
+              products = products,
+              packages = packages,
+              customers = customers
+            )
+          },
+          combine(
+            repository.observeEmployees(),
+            repository.observePromos(),
+            repository.observeCashbooks(),
+            repository.observeCashEntries(),
+            repository.observeTransactions()
+          ) { employees, promos, cashbooks, cashEntries, transactions ->
+            Triple(employees, promos, Triple(cashbooks, cashEntries, transactions))
+          },
+          combine(
+            repository.observeAdmins(),
+            _activeOperator
+          ) { admins, operator ->
+            Pair(admins, operator)
+          }
+        ) { firstHalf, secondHalf, meta ->
+          val allTransactions = secondHalf.third.third
+          val adminsList = meta.first
+          val currentOperator = meta.second.let { op ->
+            if (op.isAdmin && op.email.isBlank() && adminsList.isNotEmpty()) {
+              val primaryAdmin = adminsList.first()
+              op.copy(
+                displayName = primaryAdmin.name.ifBlank { op.displayName },
+                email = primaryAdmin.email,
+                phone = primaryAdmin.phone,
+                workspaceId = PRIMARY_WORKSPACE_ID
+              )
+            } else {
+              op.copy(workspaceId = PRIMARY_WORKSPACE_ID)
+            }
+          }
+          firstHalf.copy(
+            activeWorkspaceId = PRIMARY_WORKSPACE_ID,
+            admins = adminsList,
+            activeOperator = currentOperator,
+            employees = secondHalf.first,
+            promos = secondHalf.second,
+            cashbooks = secondHalf.third.first,
+            cashEntries = secondHalf.third.second,
+            transactions = allTransactions.filter { !it.deleted },
+            deletedTransactions = allTransactions
+              .filter { it.deleted }
+              .sortedByDescending { if (it.deletedAtMillis > 0L) it.deletedAtMillis else it.startMillis }
           )
-        } else {
-          op.copy(workspaceId = PRIMARY_WORKSPACE_ID)
         }
-      }
-      firstHalf.copy(
-        activeWorkspaceId = PRIMARY_WORKSPACE_ID,
-        admins = adminsList,
-        activeOperator = currentOperator,
-        employees = secondHalf.first,
-        promos = secondHalf.second,
-        cashbooks = secondHalf.third.first,
-        cashEntries = secondHalf.third.second,
-        transactions = allTransactions.filter { !it.deleted },
-        deletedTransactions = allTransactions
-          .filter { it.deleted }
-          .sortedByDescending { if (it.deletedAtMillis > 0L) it.deletedAtMillis else it.startMillis }
-      )
-    }.toUiState("workspace", "Gagal memuat data usaha")
+      }.toUiState("workspace", "Gagal memuat data usaha")
   }
-
-  private val _isInitialSeedDone = MutableStateFlow(isPreviewMode || repository == null)
-  val isInitialSeedDone: StateFlow<Boolean> = _isInitialSeedDone
-
-  private var initialSeedJob: Job? = null
 
   init {
     if (!isPreviewMode && repository != null) {
@@ -734,7 +770,12 @@ class RentTapViewModel(
     }
   }
 
-  fun saveProduct(product: Product, onDone: () -> Unit = {}) {
+  fun saveProduct(
+    product: Product,
+    successMessage: String? = null,
+    onDone: () -> Unit = {}
+  ) {
+    val doneMessage = successMessage ?: if (product.id.isBlank()) "Produk ditambahkan" else "Produk diperbarui"
     if (isPreviewMode || repository == null) {
       updateActivePreviewWorkspace { ws ->
         val item = if (product.id.isBlank()) {
@@ -749,14 +790,14 @@ class RentTapViewModel(
         }
         ws.copy(products = updated.sortedBy { it.name.lowercase() })
       }
-      _messages.tryEmit(if (product.id.isBlank()) "Produk ditambahkan" else "Produk diperbarui")
+      _messages.tryEmit(doneMessage)
       onDone()
       return
     }
     viewModelScope.launch {
       repository.saveProduct(product)
         .onSuccess {
-          _messages.tryEmit(if (product.id.isBlank()) "Produk ditambahkan" else "Produk diperbarui")
+          _messages.tryEmit(doneMessage)
           onDone()
         }
         .onFailure { _messages.tryEmit(it.localizedMessage ?: "Gagal menyimpan produk") }

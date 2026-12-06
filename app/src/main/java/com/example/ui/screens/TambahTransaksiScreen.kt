@@ -139,10 +139,14 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.printer.BluetoothPrinterManager
+import com.example.util.ImageCompressionUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.data.printer.EscPosBuilder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -353,11 +357,17 @@ fun TambahTransaksiScreen(
     }
   }
 
+  val context = LocalContext.current
   val photoPickerLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.PickVisualMedia()
   ) { uri: Uri? ->
     if (uri != null) {
-      collateralUri = uri.toString()
+      scope.launch {
+        val persisted = withContext(Dispatchers.IO) {
+          ImageCompressionUtils.compressImageUri(context, uri).uriString
+        }
+        collateralUri = persisted
+      }
     }
   }
 
@@ -3555,7 +3565,10 @@ fun TambahTransaksiScreen(
         }
 
         if (paymentMethod.equals("QRIS", ignoreCase = true)) {
-          if (workspace.profile.qrisUri.isNotBlank()) {
+          val resolvedTrxQris = remember(workspace.profile.qrisUri) {
+            ImageCompressionUtils.resolveImageModel(workspace.profile.qrisUri)
+          }
+          if (resolvedTrxQris != null) {
             Surface(
               shape = RoundedCornerShape(10.dp),
               color = BurgundyLight.copy(alpha = 0.45f),
@@ -3568,7 +3581,7 @@ fun TambahTransaksiScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
               ) {
                 AsyncImage(
-                  model = workspace.profile.qrisUri,
+                  model = resolvedTrxQris,
                   contentDescription = "QRIS ${workspace.profile.qrisName}",
                   contentScale = ContentScale.Fit,
                   modifier = Modifier

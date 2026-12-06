@@ -5,6 +5,7 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 import java.security.MessageDigest
 import java.util.Calendar
@@ -821,10 +822,10 @@ data class BusinessProfile(
     "defaultRentalUnit" to safeRentUnit(defaultRentalUnit),
     "cashbookRequired" to cashbookRequired,
     "defaultCashbookId" to defaultCashbookId.take(128),
-    "qrisUri" to qrisUri.take(600),
+    "qrisUri" to qrisUri.take(150_000),
     "qrisName" to qrisName.take(100),
-    "businessLogoUri" to businessLogoUri.take(600),
-    "receiptBannerUri" to receiptBannerUri.take(600),
+    "businessLogoUri" to businessLogoUri.take(150_000),
+    "receiptBannerUri" to receiptBannerUri.take(150_000),
     "activePaymentMethods" to activePaymentMethods.take(15),
     "bankAccounts" to bankAccounts.map { it.toMap() },
     "walletAccounts" to walletAccounts.map { it.toMap() },
@@ -840,7 +841,8 @@ data class BusinessProfile(
     "receiptShowCustomerPhone" to receiptShowCustomerPhone,
     "receiptLanguage" to receiptLanguage.take(30),
     "receiptNumberFormat" to receiptNumberFormat.take(30),
-    "invoiceLogoUri" to invoiceLogoUri.take(600),
+    "invoiceLogoUri" to invoiceLogoUri.take(150_000),
+    "invoiceSignatureUri" to invoiceSignatureUri.take(150_000),
     "invoiceNote" to invoiceNote.take(300),
     "invoiceHideLogo" to invoiceHideLogo,
     "invoiceHideBusinessName" to invoiceHideBusinessName,
@@ -957,6 +959,8 @@ data class Customer(
   val rewardAccumulationBaseline: Long = 0L,
   val rewardCycle: Int = 0,
   val rewardResetAtMillis: Long = 0L,
+  @get:PropertyName("isMember")
+  @PropertyName("isMember")
   val isMember: Boolean = false,
   val rewardVouchers: List<RewardVoucher> = emptyList(),
   @ServerTimestamp val createdAt: Timestamp? = null,
@@ -1090,6 +1094,8 @@ data class TransactionItem(
   val notes: String = "",
   val lineTotal: Long = 0L,
   val imageKey: String = "",
+  @get:PropertyName("isSale")
+  @PropertyName("isSale")
   val isSale: Boolean = false,
   val componentItems: List<PackageComponentItem> = emptyList()
 ) {

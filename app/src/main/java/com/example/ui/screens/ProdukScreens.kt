@@ -77,9 +77,11 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -91,6 +93,10 @@ import com.example.data.model.hasAnyPermission
 import com.example.data.model.hasPermission
 import com.example.ui.components.RentTapDismissibleDialog
 import com.example.ui.components.ProductThumbnail
+import com.example.util.ImageCompressionUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.ui.components.RentTapDropdownSelector
 import com.example.ui.components.RentTapEmptyState
 import com.example.ui.components.RentTapFieldLabel
@@ -505,8 +511,10 @@ fun ProdukScreen(
               .fillMaxWidth()
               .clickable {
                 val newStatus = !prod.available
-                viewModel?.saveProduct(prod.copy(available = newStatus))
-                viewModel?.emitMessage(if (newStatus) "Produk ditandai tersedia" else "Produk ditandai tidak tersedia")
+                viewModel?.saveProduct(
+                  product = prod.copy(available = newStatus),
+                  successMessage = if (newStatus) "Produk ditandai tersedia" else "Produk ditandai tidak tersedia"
+                )
                 selectedProductForAction = null
               }
               .padding(vertical = 12.dp),
@@ -568,7 +576,6 @@ fun ProdukScreen(
         TextButton(
           onClick = {
             viewModel?.deleteProduct(prod.id)
-            viewModel?.emitMessage("Produk berhasil dihapus")
             showDeleteDialog = false
             productToDelete = null
           }
@@ -674,12 +681,12 @@ fun DetailProdukDialog(
                       onClick = {
                         showMenu = false
                         viewModel?.saveProduct(
-                          product.copy(
+                          product = product.copy(
                             id = "",
                             name = "${product.name} (Salinan)"
-                          )
+                          ),
+                          successMessage = "Produk disalin"
                         )
-                        viewModel?.emitMessage("Produk disalin")
                       }
                     )
                   }
@@ -689,8 +696,10 @@ fun DetailProdukDialog(
                       onClick = {
                         showMenu = false
                         val newAvailable = !product.available
-                        viewModel?.saveProduct(product.copy(available = newAvailable))
-                        viewModel?.emitMessage(if (newAvailable) "Produk diaktifkan" else "Produk dinonaktifkan")
+                        viewModel?.saveProduct(
+                          product = product.copy(available = newAvailable),
+                          successMessage = if (newAvailable) "Produk diaktifkan" else "Produk dinonaktifkan"
+                        )
                       }
                     )
                   }
@@ -826,7 +835,6 @@ fun DetailProdukDialog(
           showDeleteConfirm = false
           onDismiss()
           viewModel?.deleteProduct(product.id)
-          viewModel?.emitMessage("Produk berhasil dihapus")
         }) {
           Text("Hapus", color = DestructiveRed, fontWeight = FontWeight.Bold)
         }
@@ -977,10 +985,23 @@ fun TambahProdukScreen(
     }
   }
 
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  var isCompressingPhoto by remember { mutableStateOf(false) }
+
   val photoPicker = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.PickVisualMedia()
   ) { uri: Uri? ->
-    if (uri != null) imageKey = uri.toString()
+    if (uri != null) {
+      scope.launch {
+        isCompressingPhoto = true
+        val persisted = withContext(Dispatchers.IO) {
+          ImageCompressionUtils.compressImageUri(context, uri).uriString
+        }
+        imageKey = persisted
+        isCompressingPhoto = false
+      }
+    }
   }
 
   Column(
@@ -1375,7 +1396,8 @@ fun TambahProdukScreen(
           .padding(16.dp)
       ) {
         RentTapPrimaryButton(
-          text = "Simpan Produk",
+          text = if (isCompressingPhoto) "Memproses foto..." else "Simpan Produk",
+          enabled = !isCompressingPhoto,
           onClick = {
             if (name.isBlank()) {
               viewModel.emitMessage("Nama produk wajib diisi")

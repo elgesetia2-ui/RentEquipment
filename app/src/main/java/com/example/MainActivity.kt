@@ -6,22 +6,31 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -37,7 +46,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -55,9 +67,27 @@ import com.example.data.repository.RentTapRepository
 import com.example.data.update.AppUpdateDialog
 import com.example.data.update.AppUpdateInfo
 import com.example.data.update.fetchAppUpdateInfo
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.CompleteGoogleProfileScreen
 import com.example.ui.auth.attemptAutoSignIn
+import com.example.ui.auth.signOut
 import com.example.ui.components.RentTapBottomBar
 import com.example.ui.screens.AkunScreen
 import com.example.ui.screens.AturStrukInvoiceScreen
@@ -90,6 +120,8 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.tasks.await
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -105,20 +137,50 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun RentTapRootApp() {
-  var currentUserId by remember { mutableStateOf(Firebase.auth.currentUser?.uid) }
+  var rawAuthUserId by remember { mutableStateOf(Firebase.auth.currentUser?.uid) }
+  var verifiedUserId by remember { mutableStateOf<String?>(null) }
+  var isSigningOut by remember { mutableStateOf(false) }
+  var forceRefreshNextToken by remember { mutableStateOf(false) }
   var isPreviewMode by remember { mutableStateOf(false) }
   var hasSignedOutManually by remember { mutableStateOf(false) }
   var previewSessionNonce by remember { mutableIntStateOf(0) }
   var pendingAuthCredentials by remember { mutableStateOf<PendingAuthCredentials?>(null) }
+  val rootScope = rememberCoroutineScope()
 
   DisposableEffect(Unit) {
     val auth = Firebase.auth
     val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-      currentUserId = firebaseAuth.currentUser?.uid
+      if (!isSigningOut) {
+        rawAuthUserId = firebaseAuth.currentUser?.uid
+      }
     }
     auth.addAuthStateListener(listener)
     onDispose {
       auth.removeAuthStateListener(listener)
+    }
+  }
+
+  LaunchedEffect(rawAuthUserId, isSigningOut) {
+    if (isSigningOut || rawAuthUserId == null) {
+      verifiedUserId = null
+    } else {
+      val user = Firebase.auth.currentUser
+      if (user != null && user.uid == rawAuthUserId) {
+        val shouldForce = forceRefreshNextToken
+        try {
+          user.getIdToken(shouldForce).await()
+        } catch (_: Exception) {
+        }
+        if (shouldForce) {
+          delay(80L)
+          forceRefreshNextToken = false
+        }
+        if (!isSigningOut && Firebase.auth.currentUser?.uid == rawAuthUserId) {
+          verifiedUserId = rawAuthUserId
+        }
+      } else {
+        verifiedUserId = null
+      }
     }
   }
 
@@ -127,13 +189,38 @@ private fun RentTapRootApp() {
   val context = LocalContext.current
   val credentialManager = remember(context) { CredentialManager.create(context) }
 
+  val performSignOut: () -> Unit = {
+    if (!isSigningOut) {
+      signOut(
+        credentialManager = credentialManager,
+        scope = rootScope,
+        onBeforeSignOut = {
+          isSigningOut = true
+          hasSignedOutManually = true
+          pendingAuthCredentials = null
+          isPreviewMode = false
+          verifiedUserId = null
+          rawAuthUserId = null
+        },
+        onSignOutComplete = {
+          forceRefreshNextToken = true
+          rawAuthUserId = Firebase.auth.currentUser?.uid
+          isSigningOut = false
+        },
+        appContext = context
+      )
+    }
+  }
+
   LaunchedEffect(Unit) {
-    if (currentUserId == null && !isPreviewMode && !hasSignedOutManually) {
+    if (rawAuthUserId == null && !isPreviewMode && !hasSignedOutManually && !isSigningOut) {
       attemptAutoSignIn(
         context = context,
         credentialManager = credentialManager,
         onAuthSuccess = {
-          currentUserId = Firebase.auth.currentUser?.uid
+          hasSignedOutManually = false
+          forceRefreshNextToken = true
+          rawAuthUserId = Firebase.auth.currentUser?.uid
         },
         onUnauthenticated = { /* Tetap di layar login */ },
         scope = this
@@ -150,13 +237,28 @@ private fun RentTapRootApp() {
     }
   }
 
-  val activeUid = currentUserId
-  if (activeUid == null && !isPreviewMode) {
+  var retryNonce by remember { mutableIntStateOf(0) }
+  val activeUid = verifiedUserId
+  if (rawAuthUserId != null && activeUid == null && !isPreviewMode && !isSigningOut) {
+    Box(
+      modifier = Modifier.fillMaxSize(),
+      contentAlignment = Alignment.Center
+    ) {
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+      ) {
+        CircularProgressIndicator(color = BurgundyPrimary)
+        Text("Menyiapkan sesi cloud...", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+      }
+    }
+  } else if (activeUid == null && !isPreviewMode) {
     AuthScreen(
       onAuthSuccess = { pending ->
         hasSignedOutManually = false
+        forceRefreshNextToken = true
         pendingAuthCredentials = pending
-        currentUserId = Firebase.auth.currentUser?.uid
+        rawAuthUserId = Firebase.auth.currentUser?.uid
       },
       onPreviewLogin = { pending ->
         hasSignedOutManually = false
@@ -167,18 +269,18 @@ private fun RentTapRootApp() {
     )
   } else {
     val sessionKey = activeUid ?: "preview-admin-$previewSessionNonce"
-    key(sessionKey) {
+    key(sessionKey, retryNonce) {
       RentTapAuthenticatedShell(
         currentUserId = sessionKey,
+        viewModelKey = "$sessionKey-$retryNonce",
         isPreviewMode = activeUid == null && isPreviewMode,
         pendingAuthCredentials = pendingAuthCredentials,
         onClearPendingAuth = { pendingAuthCredentials = null },
-        onSignedOut = {
-          hasSignedOutManually = true
-          pendingAuthCredentials = null
-          isPreviewMode = false
-          currentUserId = Firebase.auth.currentUser?.uid
-        }
+        onRetry = {
+          forceRefreshNextToken = true
+          retryNonce += 1
+        },
+        onSignedOut = performSignOut
       )
     }
   }
@@ -194,15 +296,17 @@ private fun RentTapRootApp() {
 @Composable
 private fun RentTapAuthenticatedShell(
   currentUserId: String,
+  viewModelKey: String,
   isPreviewMode: Boolean,
   pendingAuthCredentials: PendingAuthCredentials?,
   onClearPendingAuth: () -> Unit,
+  onRetry: () -> Unit,
   onSignedOut: () -> Unit
 ) {
   val context = LocalContext.current
   val app = context.applicationContext as Application
   val viewModel: RentTapViewModel = viewModel(
-    key = currentUserId,
+    key = viewModelKey,
     factory = viewModelFactory {
       initializer {
         val repo = if (isPreviewMode) {
@@ -223,7 +327,8 @@ private fun RentTapAuthenticatedShell(
 
   val workspaceUiState by viewModel.workspaceState.collectAsStateWithLifecycle()
   val isInitialSeedDone by viewModel.isInitialSeedDone.collectAsStateWithLifecycle()
-  val snackbarHostState = remember { SnackbarHostState() }
+  var toastSequence by remember { mutableIntStateOf(0) }
+  var activeToast by remember { mutableStateOf<Pair<Int, String>?>(null) }
   val navController = rememberNavController()
   val backStackEntry by navController.currentBackStackEntryAsState()
   val currentRoute = backStackEntry?.destination?.route ?: "dashboard"
@@ -238,18 +343,35 @@ private fun RentTapAuthenticatedShell(
 
   LaunchedEffect(viewModel) {
     viewModel.messages.collect { msg ->
-      snackbarHostState.showSnackbar(msg)
+      val clean = msg.trim()
+      if (clean.isNotEmpty()) {
+        toastSequence += 1
+        activeToast = toastSequence to clean
+      }
     }
   }
 
+  LaunchedEffect(activeToast?.first) {
+    if (activeToast != null) {
+      delay(2600L)
+      activeToast = null
+    }
+  }
+
+  val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+  RentTapTopToastPopup(
+    toast = activeToast,
+    statusBarTopPadding = statusBarTopPadding,
+    onDismiss = { activeToast = null }
+  )
+
   val successWorkspace = (workspaceUiState as? UiState.Success)?.data
-  val needsGoogleOnboarding = successWorkspace != null &&
+  if (successWorkspace != null &&
     !isPreviewMode &&
     isInitialSeedDone &&
     successWorkspace.profile.businessName.isBlank() &&
     pendingAuthCredentials == null
-
-  if (needsGoogleOnboarding && successWorkspace != null) {
+  ) {
     CompleteGoogleProfileScreen(
       profile = successWorkspace.profile,
       viewModel = viewModel,
@@ -263,24 +385,9 @@ private fun RentTapAuthenticatedShell(
     workspaceUiState is UiState.Success &&
     (isPreviewMode || isInitialSeedDone)
 
-  val density = LocalDensity.current
-  val imeBottomPx = WindowInsets.ime.getBottom(density)
-  val navBottomPx = WindowInsets.navigationBars.getBottom(density)
-  val bottomBarHeightPx = with(density) { 64.dp.roundToPx() }
-  val snackbarImeBottomDp = with(density) {
-    val consumedBottomPx = if (showBottomBar) navBottomPx + bottomBarHeightPx else navBottomPx
-    (imeBottomPx - consumedBottomPx).coerceAtLeast(0).toDp()
-  }
-
   @OptIn(ExperimentalLayoutApi::class)
   Scaffold(
     containerColor = SurfaceWhite,
-    snackbarHost = {
-      SnackbarHost(
-        hostState = snackbarHostState,
-        modifier = Modifier.padding(bottom = snackbarImeBottomDp)
-      )
-    },
     bottomBar = {
       if (showBottomBar) {
         RentTapBottomBar(
@@ -331,12 +438,47 @@ private fun RentTapAuthenticatedShell(
             .padding(24.dp),
           contentAlignment = Alignment.Center
         ) {
-          Text(
-            text = state.message,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.error,
-            textAlign = TextAlign.Center
-          )
+          Column(
+            modifier = Modifier.widthIn(max = 360.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+          ) {
+            Icon(
+              imageVector = Icons.Default.CloudOff,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.error,
+              modifier = Modifier.size(48.dp)
+            )
+            Text(
+              text = "Gagal Memuat Data Cloud",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              textAlign = TextAlign.Center
+            )
+            Text(
+              text = state.message,
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.error,
+              textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(4.dp))
+            Button(
+              onClick = onRetry,
+              colors = ButtonDefaults.buttonColors(
+                containerColor = BurgundyPrimary,
+                contentColor = Color.White
+              ),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Text("Coba Lagi")
+            }
+            OutlinedButton(
+              onClick = onSignedOut,
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Text("Keluar Akun Google", color = BurgundyPrimary)
+            }
+          }
         }
       }
 
@@ -642,6 +784,96 @@ private fun RentTapAuthenticatedShell(
               viewModel = viewModel,
               onBack = { navController.popBackStack() }
             )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun RentTapTopToastPopup(
+  toast: Pair<Int, String>?,
+  statusBarTopPadding: androidx.compose.ui.unit.Dp,
+  onDismiss: () -> Unit
+) {
+  val active = toast ?: return
+  val (seq, message) = active
+  val isError = remember(message) {
+    val lower = message.lowercase()
+    lower.contains("gagal") ||
+      lower.contains("wajib") ||
+      lower.contains("tidak ") ||
+      lower.contains("belum") ||
+      lower.contains("sudah terdaftar") ||
+      lower.contains("terkunci") ||
+      lower.contains("kurang") ||
+      lower.contains("minimal") ||
+      lower.contains("salah") ||
+      lower.contains("tidak cocok")
+  }
+
+  key(seq) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(seq) {
+      visible = true
+    }
+    Popup(
+      alignment = Alignment.TopCenter,
+      properties = PopupProperties(
+        focusable = false,
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
+        clippingEnabled = false
+      )
+    ) {
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(top = statusBarTopPadding + 8.dp, start = 16.dp, end = 16.dp),
+        contentAlignment = Alignment.TopCenter
+      ) {
+        AnimatedVisibility(
+          visible = visible,
+          enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+          exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut()
+        ) {
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xFF1F2227),
+            shadowElevation = 10.dp,
+            modifier = Modifier
+              .widthIn(max = 460.dp)
+              .fillMaxWidth()
+              .clickable { onDismiss() }
+          ) {
+            androidx.compose.foundation.layout.Row(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+              Icon(
+                imageVector = if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
+                contentDescription = null,
+                tint = if (isError) Color(0xFFFCA5A5) else Color(0xFF4ADE80),
+                modifier = Modifier.size(20.dp)
+              )
+              Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = Color.White,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+              )
+              Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Tutup notifikasi",
+                tint = Color.White.copy(alpha = 0.7f),
+                modifier = Modifier.size(16.dp)
+              )
+            }
           }
         }
       }

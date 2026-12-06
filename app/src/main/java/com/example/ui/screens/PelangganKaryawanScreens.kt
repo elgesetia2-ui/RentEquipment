@@ -378,9 +378,9 @@ fun PelangganScreen(
       else -> maxOf(current.rewardAccumulation, paidSumForCurrent)
     }
 
-    var name by remember(current?.id) { mutableStateOf(current?.name ?: "") }
-    var phone by remember(current?.id) { mutableStateOf(current?.phone ?: "") }
-    var address by remember(current?.id) { mutableStateOf(current?.address ?: "") }
+    var name by remember(showAddSheet, addAsMember, current?.id) { mutableStateOf(current?.name ?: "") }
+    var phone by remember(showAddSheet, addAsMember, current?.id) { mutableStateOf(current?.phone ?: "") }
+    var address by remember(showAddSheet, addAsMember, current?.id) { mutableStateOf(current?.address ?: "") }
     var voucherTab by remember(current?.id) { mutableIntStateOf(0) }
     val normalizedPhoneInput = normalizePhoneTo62(phone)
     val duplicatePhoneCustomer = remember(normalizedPhoneInput, current?.id, workspace.customers) {
@@ -937,6 +937,7 @@ fun PelangganScreen(
                   ),
                   successMessage = "${current.name} sekarang menjadi Member"
                 ) {
+                  selectedTab = 0
                   editingCustomer = null
                 }
               },
@@ -1007,7 +1008,12 @@ fun PelangganScreen(
                 viewModel.emitMessage("No. HP sudah terdaftar atas nama \"${duplicatePhoneCustomer.name}\".")
                 return@RentTapPrimaryButton
               }
-              val msg = if (current == null && addAsMember) "Member berhasil ditambahkan" else "Pelanggan disimpan"
+              val msg = when {
+                current == null && addAsMember -> "Member berhasil ditambahkan"
+                current == null -> "Pelanggan berhasil ditambahkan"
+                isEditingMember -> "Data member diperbarui"
+                else -> "Data pelanggan diperbarui"
+              }
               viewModel.saveCustomer(
                 customer = Customer(
                   id = current?.id ?: "",
@@ -1027,6 +1033,7 @@ fun PelangganScreen(
                 ),
                 successMessage = msg
               ) {
+                if (isEditingMember) selectedTab = 0
                 showAddSheet = false
                 editingCustomer = null
               }
@@ -1057,7 +1064,9 @@ fun PelangganScreen(
           viewModel.saveCustomer(
             customer = target.copy(isMember = false),
             successMessage = "${target.name} dipindahkan ke Pelanggan Baru"
-          )
+          ) {
+            selectedTab = 1
+          }
           removingMemberCustomer = null
         }) {
           Text("Hapus Member", color = DestructiveRed, fontWeight = FontWeight.Bold)

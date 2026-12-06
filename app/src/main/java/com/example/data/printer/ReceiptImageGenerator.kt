@@ -29,6 +29,7 @@ import com.example.data.model.normalizePhoneTo62
 import com.example.ui.components.effectiveTransactionDisplayLabel
 import com.example.ui.components.formatFullDateTime
 import com.example.ui.components.formatRupiah
+import com.example.util.ImageCompressionUtils
 import java.io.File
 import java.io.FileOutputStream
 
@@ -81,15 +82,7 @@ object ReceiptImageGenerator {
   private fun loadLogoBitmap(context: Context, profile: BusinessProfile): Bitmap? {
     val uriStr = profile.receiptBannerUri.ifBlank { profile.businessLogoUri }
     if (uriStr.isNotBlank()) {
-      try {
-        val uri = Uri.parse(uriStr)
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-          val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
-          val decoded = BitmapFactory.decodeStream(stream, null, opts)
-          if (decoded != null) return decoded
-        }
-      } catch (_: Exception) {
-      }
+      ImageCompressionUtils.decodeBitmapFromUriOrData(context, uriStr)?.let { return it }
     }
     return try {
       BitmapFactory.decodeResource(context.resources, R.drawable.img_store_logo_1795803774595)

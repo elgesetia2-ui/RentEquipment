@@ -179,6 +179,8 @@ fun KategoriScreen(
                     showAddDialog = false
                     editingCategory = null
                   }
+                } else {
+                  viewModel.emitMessage("Nama kategori wajib diisi")
                 }
               },
               modifier = Modifier.fillMaxWidth()

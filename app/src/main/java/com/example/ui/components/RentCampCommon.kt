@@ -118,6 +118,7 @@ import com.example.data.model.BusinessProfile
 import com.example.data.model.RentalTransaction
 import com.example.data.printer.BluetoothPrinterManager
 import com.example.data.printer.EscPosBuilder
+import com.example.util.ImageCompressionUtils
 import com.example.data.model.computeLateDays
 import com.example.data.model.computeRecordedLatePenalty
 import com.example.data.model.computeTotalLatePenalty
@@ -694,8 +695,11 @@ fun ProductThumbnail(
           )
         }
       }
-      imageKey.startsWith("content://") || imageKey.startsWith("file://") || imageKey.startsWith("http") -> AsyncImage(
-        model = imageKey,
+      imageKey.startsWith("content://") ||
+        imageKey.startsWith("file://") ||
+        imageKey.startsWith("http") ||
+        imageKey.startsWith("data:image", ignoreCase = true) -> AsyncImage(
+        model = ImageCompressionUtils.resolveImageModel(imageKey),
         contentDescription = contentDescription,
         contentScale = ContentScale.Crop,
         modifier = Modifier.fillMaxSize()
@@ -1342,9 +1346,12 @@ fun VisualReceiptInvoiceDialog(
           ) {
             if (!hideLogo) {
               Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (customLogoUri.isNotBlank()) {
+                val resolvedLogoModel = remember(customLogoUri) {
+                  ImageCompressionUtils.resolveImageModel(customLogoUri)
+                }
+                if (resolvedLogoModel != null) {
                   AsyncImage(
-                    model = customLogoUri,
+                    model = resolvedLogoModel,
                     contentDescription = "Logo Usaha",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -1549,12 +1556,15 @@ fun VisualReceiptInvoiceDialog(
             }
 
             if (isInvoice && profile.invoiceSignatureUri.isNotBlank()) {
+              val resolvedSig = remember(profile.invoiceSignatureUri) {
+                ImageCompressionUtils.resolveImageModel(profile.invoiceSignatureUri)
+              }
               Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.End
               ) {
                 AsyncImage(
-                  model = profile.invoiceSignatureUri,
+                  model = resolvedSig,
                   contentDescription = "Tanda Tangan",
                   contentScale = ContentScale.Fit,
                   modifier = Modifier.size(68.dp)

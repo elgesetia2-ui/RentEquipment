@@ -143,6 +143,7 @@ import com.example.data.model.normalizePhoneTo08
 import com.example.data.model.hasPermission
 import com.example.ui.auth.signOut
 import com.example.ui.components.ProductThumbnail
+import com.example.util.ImageCompressionUtils
 import com.example.ui.components.ReminderNotificationBell
 import com.example.ui.components.RentTapDropdownSelector
 import com.example.ui.components.RentTapEmptyState
@@ -356,9 +357,12 @@ fun AkunScreen(
               .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
           ) {
-            if (profile.businessLogoUri.isNotBlank()) {
+            val resolvedBizLogo = remember(profile.businessLogoUri) {
+              ImageCompressionUtils.resolveImageModel(profile.businessLogoUri)
+            }
+            if (resolvedBizLogo != null) {
               AsyncImage(
-                model = profile.businessLogoUri,
+                model = resolvedBizLogo,
                 contentDescription = "Logo ${profile.businessName}",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -539,7 +543,7 @@ fun AkunScreen(
       confirmButton = {
         TextButton(onClick = {
           showSignOutConfirm = false
-          signOut(credentialManager, scope, onSignedOut)
+          onSignedOut()
         }) { Text("Keluar", color = DestructiveRed) }
       },
       dismissButton = {
@@ -846,28 +850,50 @@ fun UbahDataUsahaScreen(
 ) {
   BackHandler { onBack() }
   val profile = workspace.profile
-  var businessName by remember(profile) { mutableStateOf(profile.businessName) }
-  var phone by remember(profile) { mutableStateOf(profile.phone) }
-  var city by remember(profile) { mutableStateOf(profile.city) }
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  var isCompressingMedia by remember { mutableStateOf(false) }
+
+  var businessName by remember(profile.userId) { mutableStateOf(profile.businessName) }
+  var phone by remember(profile.userId) { mutableStateOf(profile.phone) }
+  var city by remember(profile.userId) { mutableStateOf(profile.city) }
   var showCityMenu by remember { mutableStateOf(false) }
-  var address by remember(profile) { mutableStateOf(profile.address) }
-  var defaultRentalUnit by remember(profile) { mutableStateOf(profile.defaultRentalUnit) }
-  var cashbookRequired by remember(profile) { mutableStateOf(profile.cashbookRequired) }
-  var defaultCashbookId by remember(profile) { mutableStateOf(profile.defaultCashbookId) }
+  var address by remember(profile.userId) { mutableStateOf(profile.address) }
+  var defaultRentalUnit by remember(profile.userId) { mutableStateOf(profile.defaultRentalUnit) }
+  var cashbookRequired by remember(profile.userId) { mutableStateOf(profile.cashbookRequired) }
+  var defaultCashbookId by remember(profile.userId) { mutableStateOf(profile.defaultCashbookId) }
   var showCashbookMenu by remember { mutableStateOf(false) }
-  var qrisUri by remember(profile) { mutableStateOf(profile.qrisUri) }
-  var qrisName by remember(profile) { mutableStateOf(profile.qrisName) }
-  var businessLogoUri by remember(profile) { mutableStateOf(profile.businessLogoUri) }
+  var qrisUri by remember(profile.userId) { mutableStateOf(profile.qrisUri) }
+  var qrisName by remember(profile.userId) { mutableStateOf(profile.qrisName) }
+  var businessLogoUri by remember(profile.userId) { mutableStateOf(profile.businessLogoUri) }
 
   val qrisPicker = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.PickVisualMedia()
   ) { uri: Uri? ->
-    if (uri != null) qrisUri = uri.toString()
+    if (uri != null) {
+      scope.launch {
+        isCompressingMedia = true
+        val compressed = withContext(Dispatchers.IO) {
+          ImageCompressionUtils.compressToDataUri(context, uri, maxDimension = 512, maxBytes = 60_000)
+        }
+        qrisUri = compressed
+        isCompressingMedia = false
+      }
+    }
   }
   val businessLogoPicker = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.PickVisualMedia()
   ) { uri: Uri? ->
-    if (uri != null) businessLogoUri = uri.toString()
+    if (uri != null) {
+      scope.launch {
+        isCompressingMedia = true
+        val compressed = withContext(Dispatchers.IO) {
+          ImageCompressionUtils.compressToDataUri(context, uri, maxDimension = 400, maxBytes = 55_000)
+        }
+        businessLogoUri = compressed
+        isCompressingMedia = false
+      }
+    }
   }
 
   val cityOptions = remember(profile.city) {
@@ -899,6 +925,9 @@ fun UbahDataUsahaScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
       ) {
+        val resolvedBusinessLogo = remember(businessLogoUri) {
+          ImageCompressionUtils.resolveImageModel(businessLogoUri)
+        }
         Surface(
           onClick = {
             businessLogoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -908,9 +937,9 @@ fun UbahDataUsahaScreen(
           color = SurfaceWhite,
           modifier = Modifier.size(88.dp)
         ) {
-          if (businessLogoUri.isNotBlank()) {
+          if (resolvedBusinessLogo != null) {
             AsyncImage(
-              model = businessLogoUri,
+              model = resolvedBusinessLogo,
               contentDescription = "Logo Usaha",
               contentScale = ContentScale.Crop,
               modifier = Modifier.fillMaxSize()
@@ -932,7 +961,7 @@ fun UbahDataUsahaScreen(
           }
         }
         Text(
-          text = "Ketuk untuk ubah logo usaha",
+          text = if (isCompressingMedia) "Memproses gambar..." else "Ketuk untuk ubah logo usaha",
           style = MaterialTheme.typography.labelMedium,
           color = BurgundyPrimary
         )
@@ -1084,7 +1113,8 @@ fun UbahDataUsahaScreen(
           .padding(16.dp)
       ) {
         RentTapPrimaryButton(
-          text = "Simpan",
+          text = if (isCompressingMedia) "Memproses gambar..." else "Simpan",
+          enabled = !isCompressingMedia,
           onClick = {
             if (businessName.isBlank()) {
               viewModel.emitMessage("Nama usaha wajib diisi")
@@ -1099,11 +1129,11 @@ fun UbahDataUsahaScreen(
                 "defaultRentalUnit" to defaultRentalUnit,
                 "cashbookRequired" to cashbookRequired,
                 "defaultCashbookId" to defaultCashbookId.take(128),
-                "qrisUri" to qrisUri.take(600),
+                "qrisUri" to qrisUri.take(150_000),
                 "qrisName" to qrisName.trim().take(120),
-                "businessLogoUri" to businessLogoUri.take(600)
+                "businessLogoUri" to businessLogoUri.take(150_000)
               ),
-              "Data usaha diperbarui"
+              "Data usaha & logo diperbarui"
             )
             onBack()
           },
@@ -1199,19 +1229,23 @@ fun AturStrukInvoiceScreen(
   BackHandler { onBack() }
   val profile = workspace.profile
 
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  var isCompressingBanner by remember { mutableStateOf(false) }
+
   // Struk state
-  var receiptNote by remember(profile) { mutableStateOf(profile.receiptNote) }
-  var receiptFooter by remember(profile) { mutableStateOf(profile.receiptFooterMessage) }
-  var receiptHideLogo by remember(profile) { mutableStateOf(profile.receiptHideLogo) }
-  var receiptHideBusinessName by remember(profile) { mutableStateOf(profile.receiptHideBusinessName) }
-  var receiptHideAddress by remember(profile) { mutableStateOf(profile.receiptHideAddress) }
-  var receiptHideCashier by remember(profile) { mutableStateOf(profile.receiptHideCashier) }
-  var receiptHideCustomerName by remember(profile) { mutableStateOf(profile.receiptHideCustomerName) }
-  var receiptShowCustomerPhone by remember(profile) { mutableStateOf(profile.receiptShowCustomerPhone) }
-  var receiptLanguage by remember(profile) { mutableStateOf(profile.receiptLanguage) }
-  var receiptNumberFormat by remember(profile) { mutableStateOf(profile.receiptNumberFormat) }
-  var receiptCustomPrefix by remember(profile) { mutableStateOf(profile.receiptCustomPrefix.ifBlank { "TRX" }) }
-  var receiptBannerUri by remember(profile) { mutableStateOf(profile.receiptBannerUri) }
+  var receiptNote by remember(profile.userId) { mutableStateOf(profile.receiptNote) }
+  var receiptFooter by remember(profile.userId) { mutableStateOf(profile.receiptFooterMessage) }
+  var receiptHideLogo by remember(profile.userId) { mutableStateOf(profile.receiptHideLogo) }
+  var receiptHideBusinessName by remember(profile.userId) { mutableStateOf(profile.receiptHideBusinessName) }
+  var receiptHideAddress by remember(profile.userId) { mutableStateOf(profile.receiptHideAddress) }
+  var receiptHideCashier by remember(profile.userId) { mutableStateOf(profile.receiptHideCashier) }
+  var receiptHideCustomerName by remember(profile.userId) { mutableStateOf(profile.receiptHideCustomerName) }
+  var receiptShowCustomerPhone by remember(profile.userId) { mutableStateOf(profile.receiptShowCustomerPhone) }
+  var receiptLanguage by remember(profile.userId) { mutableStateOf(profile.receiptLanguage) }
+  var receiptNumberFormat by remember(profile.userId) { mutableStateOf(profile.receiptNumberFormat) }
+  var receiptCustomPrefix by remember(profile.userId) { mutableStateOf(profile.receiptCustomPrefix.ifBlank { "TRX" }) }
+  var receiptBannerUri by remember(profile.userId) { mutableStateOf(profile.receiptBannerUri) }
   val liveDmy = remember(profile.city) { formatReceiptDateDmy(profile.city) }
 
   var showPreviewDialog by remember { mutableStateOf(false) }
@@ -1219,7 +1253,16 @@ fun AturStrukInvoiceScreen(
   val bannerPicker = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.PickVisualMedia()
   ) { uri: Uri? ->
-    if (uri != null) receiptBannerUri = uri.toString()
+    if (uri != null) {
+      scope.launch {
+        isCompressingBanner = true
+        val compressed = withContext(Dispatchers.IO) {
+          ImageCompressionUtils.compressToDataUri(context, uri, maxDimension = 440, maxBytes = 55_000)
+        }
+        receiptBannerUri = compressed
+        isCompressingBanner = false
+      }
+    }
   }
 
   Column(
@@ -1242,6 +1285,9 @@ fun AturStrukInvoiceScreen(
           horizontalAlignment = Alignment.CenterHorizontally,
           verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+          val resolvedBanner = remember(receiptBannerUri, profile.businessLogoUri) {
+            ImageCompressionUtils.resolveImageModel(receiptBannerUri.ifBlank { profile.businessLogoUri })
+          }
           Surface(
             onClick = {
               bannerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -1251,17 +1297,10 @@ fun AturStrukInvoiceScreen(
             color = SurfaceWhite,
             modifier = Modifier.size(96.dp)
           ) {
-            if (receiptBannerUri.isNotBlank()) {
+            if (resolvedBanner != null) {
               AsyncImage(
-                model = receiptBannerUri,
-                contentDescription = "Banner Struk",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-              )
-            } else if (profile.businessLogoUri.isNotBlank()) {
-              AsyncImage(
-                model = profile.businessLogoUri,
-                contentDescription = "Logo Toko",
+                model = resolvedBanner,
+                contentDescription = if (receiptBannerUri.isNotBlank()) "Banner Struk" else "Logo Toko",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
               )
@@ -1275,7 +1314,7 @@ fun AturStrukInvoiceScreen(
             }
           }
           Text(
-            text = "Ketuk untuk ubah banner/logo struk",
+            text = if (isCompressingBanner) "Memproses banner..." else "Ketuk untuk ubah banner/logo struk",
             style = MaterialTheme.typography.labelSmall,
             color = BurgundyPrimary
           )
@@ -1394,7 +1433,8 @@ fun AturStrukInvoiceScreen(
           tag = "btn_preview_receipt"
         )
         RentTapPrimaryButton(
-          text = "Simpan",
+          text = if (isCompressingBanner) "Memproses..." else "Simpan",
+          enabled = !isCompressingBanner,
           onClick = {
             viewModel.updateProfile(
               mapOf(
@@ -1409,7 +1449,7 @@ fun AturStrukInvoiceScreen(
                 "receiptLanguage" to receiptLanguage,
                 "receiptNumberFormat" to receiptNumberFormat,
                 "receiptCustomPrefix" to receiptCustomPrefix.take(20),
-                "receiptBannerUri" to receiptBannerUri.take(600)
+                "receiptBannerUri" to receiptBannerUri.take(150_000)
               ),
               "Pengaturan struk disimpan"
             )
@@ -1935,30 +1975,43 @@ fun MetodePembayaranAktifScreen(
   BackHandler { onBack() }
   val profile = workspace.profile
 
-  var tunaiActive by remember(profile) { mutableStateOf("Tunai" in profile.activePaymentMethods) }
-  var transferActive by remember(profile) { mutableStateOf("Transfer" in profile.activePaymentMethods || "Transfer Bank" in profile.activePaymentMethods) }
-  var ewalletActive by remember(profile) { mutableStateOf("E-Wallet" in profile.activePaymentMethods || "Wallet" in profile.activePaymentMethods || profile.walletAccounts.isNotEmpty()) }
-  var qrisActive by remember(profile) { mutableStateOf("QRIS" in profile.activePaymentMethods) }
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  var isCompressingQris by remember { mutableStateOf(false) }
 
-  val bankAccounts = remember(profile) {
+  var tunaiActive by remember(profile.userId) { mutableStateOf("Tunai" in profile.activePaymentMethods) }
+  var transferActive by remember(profile.userId) { mutableStateOf("Transfer" in profile.activePaymentMethods || "Transfer Bank" in profile.activePaymentMethods) }
+  var ewalletActive by remember(profile.userId) { mutableStateOf("E-Wallet" in profile.activePaymentMethods || "Wallet" in profile.activePaymentMethods || profile.walletAccounts.isNotEmpty()) }
+  var qrisActive by remember(profile.userId) { mutableStateOf("QRIS" in profile.activePaymentMethods) }
+
+  val bankAccounts = remember(profile.userId) {
     mutableStateListOf<BankAccount>().apply {
       addAll(profile.bankAccounts)
     }
   }
 
-  val walletAccounts = remember(profile) {
+  val walletAccounts = remember(profile.userId) {
     mutableStateListOf<EWalletAccount>().apply {
       addAll(profile.walletAccounts)
     }
   }
 
-  var qrisUri by remember(profile) { mutableStateOf(profile.qrisUri) }
-  var qrisName by remember(profile) { mutableStateOf(profile.qrisName) }
+  var qrisUri by remember(profile.userId) { mutableStateOf(profile.qrisUri) }
+  var qrisName by remember(profile.userId) { mutableStateOf(profile.qrisName) }
 
   val qrisPicker = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.PickVisualMedia()
   ) { uri: Uri? ->
-    if (uri != null) qrisUri = uri.toString()
+    if (uri != null) {
+      scope.launch {
+        isCompressingQris = true
+        val compressed = withContext(Dispatchers.IO) {
+          ImageCompressionUtils.compressToDataUri(context, uri, maxDimension = 512, maxBytes = 60_000)
+        }
+        qrisUri = compressed
+        isCompressingQris = false
+      }
+    }
   }
 
   Column(
@@ -2010,10 +2063,11 @@ fun MetodePembayaranAktifScreen(
       ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
           Text("QRIS Pembayaran", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = TextPrimary)
-          if (qrisUri.isNotBlank()) {
+          val resolvedQris = remember(qrisUri) { ImageCompressionUtils.resolveImageModel(qrisUri) }
+          if (resolvedQris != null) {
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
               AsyncImage(
-                model = qrisUri,
+                model = resolvedQris,
                 contentDescription = "QRIS",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
@@ -2032,7 +2086,7 @@ fun MetodePembayaranAktifScreen(
             ) {
               Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(Modifier.width(8.dp))
-              Text(if (qrisUri.isBlank()) "Unggah Gambar QRIS" else "Ganti Gambar QRIS")
+              Text(if (isCompressingQris) "Memproses QRIS..." else if (qrisUri.isBlank()) "Unggah Gambar QRIS" else "Ganti Gambar QRIS")
             }
           }
           Column {
@@ -2057,7 +2111,8 @@ fun MetodePembayaranAktifScreen(
           .padding(16.dp)
       ) {
         RentTapPrimaryButton(
-          text = "Simpan Metode Pembayaran",
+          text = if (isCompressingQris) "Memproses gambar..." else "Simpan Metode Pembayaran",
+          enabled = !isCompressingQris,
           onClick = {
             val methods = mutableListOf<String>()
             if (tunaiActive) methods.add("Tunai")
@@ -2070,7 +2125,7 @@ fun MetodePembayaranAktifScreen(
                 "activePaymentMethods" to methods,
                 "bankAccounts" to bankAccounts.toList(),
                 "walletAccounts" to walletAccounts.toList(),
-                "qrisUri" to qrisUri.take(600),
+                "qrisUri" to qrisUri.take(150_000),
                 "qrisName" to qrisName.trim().take(120)
               ),
               "Metode pembayaran diperbarui"

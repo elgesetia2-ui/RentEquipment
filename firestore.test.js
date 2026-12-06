@@ -337,3 +337,100 @@ test("Transactions enforce schema, immutable fields, and terminal state lock whe
     })
   );
 });
+
+test("Google sign-in initial workspace seed and all subcollection list queries succeed for owner", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Simulate RentCampRepository.ensureInitialWorkspaceSeeded() batch write
+  const batch = aliceDb.batch();
+  batch.set(aliceDb.collection("users").doc(ALICE_UID), {
+    userId: ALICE_UID,
+    ownerAdminId: "primary_admin",
+    ownerEmail: "elgesetia2@gmail.com",
+    ownerName: "Pemilik",
+    businessName: "Usaha Saya",
+    businessCategory: "",
+    phone: "",
+    city: "",
+    address: "",
+    defaultRentalUnit: "Hari",
+    cashbookRequired: false,
+    defaultCashbookId: "",
+    qrisUri: "",
+    qrisName: "",
+    businessLogoUri: "",
+    receiptBannerUri: "",
+    activePaymentMethods: ["Tunai", "QRIS", "Transfer"],
+    bankAccounts: [],
+    walletAccounts: [],
+    rewardTiers: [],
+    receiptCustomPrefix: "TRX",
+    receiptNote: "",
+    receiptFooterMessage: "Terima Kasih Telah Menjadi Bagian Kami :)",
+    receiptHideLogo: false,
+    receiptHideBusinessName: false,
+    receiptHideAddress: false,
+    receiptHideCashier: false,
+    receiptHideCustomerName: false,
+    receiptShowCustomerPhone: true,
+    receiptLanguage: "Bahasa Indonesia",
+    receiptNumberFormat: "Default",
+    invoiceLogoUri: "",
+    invoiceNote: "",
+    invoiceHideLogo: false,
+    invoiceHideBusinessName: false,
+    invoiceHideAddress: false,
+    invoiceHideCustomerName: false,
+    invoiceShowCustomerPhone: false,
+    invoiceShowPaidStamp: true,
+    printerName: "",
+    printerPaperWidth: "58mm",
+    pointsEnabled: false,
+    pointsPerRupiah: 10000,
+    pointsMinRedeem: 100,
+    pointsValidityDays: 90,
+    operatingHours: "08:00 - 21:00 WIB",
+    reminderHoursBefore: 3,
+    reminderMessage: "Halo Kak {nama}",
+    seededDemoData: true,
+    seededDefaultPackages: true,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  batch.set(
+    aliceDb.collection("users").doc(ALICE_UID).collection("admins").doc("primary_admin"),
+    {
+      userId: ALICE_UID,
+      name: "Admin / Pemilik",
+      email: "elgesetia2@gmail.com",
+      phone: "",
+      passwordHash: "",
+      primaryWorkspaceId: "default",
+      createdAt: now,
+      updatedAt: now,
+    }
+  );
+  await assertSucceeds(batch.commit());
+
+  // All 10 subcollection list queries observed in RentTapViewModel must succeed
+  const subcollections = [
+    "admins",
+    "categories",
+    "products",
+    "packages",
+    "customers",
+    "employees",
+    "promos",
+    "cashbooks",
+    "cashEntries",
+    "transactions",
+  ];
+  for (const col of subcollections) {
+    await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection(col).get());
+    await assertFails(bobDb.collection("users").doc(ALICE_UID).collection(col).get());
+  }
+});
+

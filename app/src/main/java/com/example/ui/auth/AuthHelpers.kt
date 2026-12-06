@@ -47,8 +47,10 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Co
 import com.google.firebase.Firebase
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -60,8 +62,15 @@ fun attemptAutoSignIn(
   onUnauthenticated: () -> Unit,
   scope: CoroutineScope
 ) {
-  if (Firebase.auth.currentUser != null) {
-    onAuthSuccess()
+  val existingUser = Firebase.auth.currentUser
+  if (existingUser != null) {
+    scope.launch {
+      try {
+        existingUser.getIdToken(false).await()
+      } catch (_: Exception) {
+      }
+      onAuthSuccess()
+    }
     return
   }
   val clientId = try {
@@ -84,7 +93,11 @@ fun attemptAutoSignIn(
       val cred = credentialManager.getCredential(activityOrCtx, request).credential
       if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
         val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-        Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+        val authResult = Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+        try {
+          (authResult.user ?: Firebase.auth.currentUser)?.getIdToken(true)?.await()
+        } catch (_: Exception) {
+        }
         onAuthSuccess()
       } else {
         onUnauthenticated()
@@ -128,7 +141,11 @@ fun onGoogleSignInClicked(
       val cred = credentialManager.getCredential(activityContext, request).credential
       if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
         val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-        Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+        val authResult = Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+        try {
+          (authResult.user ?: Firebase.auth.currentUser)?.getIdToken(true)?.await()
+        } catch (_: Exception) {
+        }
         onAuthSuccess()
       } else {
         onAuthError("Tipe kredensial tidak dikenali.")
@@ -146,18 +163,34 @@ fun onGoogleSignInClicked(
 fun signOut(
   credentialManager: CredentialManager,
   scope: CoroutineScope,
-  onSignOutComplete: () -> Unit = {}
+  onSignOutComplete: () -> Unit = {},
+  onBeforeSignOut: () -> Unit = {},
+  appContext: Context? = null
 ) {
   scope.launch {
     withContext(NonCancellable) {
+      val hadFirebaseUser = Firebase.auth.currentUser != null
+      onBeforeSignOut()
+      delay(140L)
       try {
         credentialManager.clearCredentialState(ClearCredentialStateRequest())
       } catch (e: Exception) {
         Log.w("Auth", "Failed to clear credential state: ${e.message}")
-      } finally {
-        Firebase.auth.signOut()
-        onSignOutComplete()
       }
+      try {
+        Firebase.auth.signOut()
+      } catch (e: Exception) {
+        Log.w("Auth", "Failed to sign out FirebaseAuth: ${e.message}")
+      }
+      if (hadFirebaseUser && appContext != null) {
+        try {
+          val dbId = appContext.applicationContext.getString(R.string.firestore_database_id)
+          FirebaseFirestore.getInstance(dbId).terminate().await()
+        } catch (e: Exception) {
+          Log.w("Auth", "Failed to terminate Firestore client on sign-out: ${e.message}")
+        }
+      }
+      onSignOutComplete()
     }
   }
 }
