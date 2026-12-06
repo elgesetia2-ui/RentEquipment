@@ -1,0 +1,6 @@
+{
+  "name": "RentCamp",
+  "description": "Aplikasi manajemen usaha sewa dan kasir POS untuk mengelola produk, kategori, pelanggan, transaksi, dan laporan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

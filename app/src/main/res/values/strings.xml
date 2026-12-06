@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">RentCamp</string>
+    <string name="app_version_label">Versi %1$s</string>
+</resources>

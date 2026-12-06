@@ -1,0 +1,285 @@
+{
+  "entities": {
+    "BusinessProfile": {
+      "title": "BusinessProfile",
+      "description": "Business configuration, receipt/invoice preferences, printer setup, and operational settings owned by a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ownerEmail": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "businessName": { "type": "string" },
+        "businessCategory": { "type": "string" },
+        "phone": { "type": "string" },
+        "city": { "type": "string" },
+        "address": { "type": "string" },
+        "defaultRentalUnit": { "type": "string", "enum": ["Menit", "Jam", "Hari", "Pekan", "Bulan"] },
+        "cashbookRequired": { "type": "boolean" },
+        "defaultCashbookId": { "type": "string" },
+        "qrisUri": { "type": "string" },
+        "qrisName": { "type": "string" },
+        "businessLogoUri": { "type": "string" },
+        "receiptBannerUri": { "type": "string" },
+        "activePaymentMethods": { "type": "array" },
+        "receiptNote": { "type": "string" },
+        "receiptFooterMessage": { "type": "string" },
+        "receiptHideLogo": { "type": "boolean" },
+        "receiptHideBusinessName": { "type": "boolean" },
+        "receiptHideAddress": { "type": "boolean" },
+        "receiptHideCashier": { "type": "boolean" },
+        "receiptHideCustomerName": { "type": "boolean" },
+        "receiptShowCustomerPhone": { "type": "boolean" },
+        "receiptLanguage": { "type": "string" },
+        "receiptNumberFormat": { "type": "string" },
+        "invoiceLogoUri": { "type": "string" },
+        "invoiceSignatureUri": { "type": "string" },
+        "invoiceNote": { "type": "string" },
+        "invoiceHideLogo": { "type": "boolean" },
+        "invoiceHideBusinessName": { "type": "boolean" },
+        "invoiceHideAddress": { "type": "boolean" },
+        "invoiceHideCustomerName": { "type": "boolean" },
+        "invoiceShowCustomerPhone": { "type": "boolean" },
+        "invoiceShowPaidStamp": { "type": "boolean" },
+        "printerName": { "type": "string" },
+        "printerPaperWidth": { "type": "string" },
+        "pointsEnabled": { "type": "boolean" },
+        "pointsPerRupiah": { "type": "integer" },
+        "pointsMinRedeem": { "type": "integer" },
+        "pointsValidityDays": { "type": "integer" },
+        "operatingHours": { "type": "string" },
+        "reminderHoursBefore": { "type": "integer" },
+        "reminderMessage": { "type": "string" },
+        "seededDemoData": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "businessName", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Product category item.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Rental and/or retail product item.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "categoryName": { "type": "string" },
+        "forRent": { "type": "boolean" },
+        "forSale": { "type": "boolean" },
+        "rentPrice": { "type": "integer" },
+        "rentUnit": { "type": "string" },
+        "salePrice": { "type": "integer" },
+        "description": { "type": "string" },
+        "useStock": { "type": "boolean" },
+        "stock": { "type": "integer" },
+        "available": { "type": "boolean" },
+        "imageKey": { "type": "string" },
+        "packagePrices": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "forRent", "forSale", "rentPrice", "rentUnit", "salePrice", "useStock", "stock", "available", "createdAt", "updatedAt"]
+    },
+    "ProductPackage": {
+      "title": "ProductPackage",
+      "description": "Bundled product package for rental or sale.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "price": { "type": "integer" },
+        "rentUnit": { "type": "string" },
+        "itemNames": { "type": "array" },
+        "available": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "price", "rentUnit", "available", "createdAt", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Customer contact record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" },
+        "notes": { "type": "string" },
+        "points": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "phone", "points", "createdAt", "updatedAt"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Store staff or cashier record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "workspaceId": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string" },
+        "permissions": { "type": "array" },
+        "accessCodeHash": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "phone", "role", "active", "createdAt", "updatedAt"]
+    },
+    "Promo": {
+      "title": "Promo",
+      "description": "Promotional discount code or rule.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "code": { "type": "string" },
+        "name": { "type": "string" },
+        "discountType": { "type": "string", "enum": ["Nominal", "Persentase"] },
+        "discountValue": { "type": "integer" },
+        "minTransaction": { "type": "integer" },
+        "followerRequirement": { "type": "string" },
+        "appliesTo": { "type": "string" },
+        "description": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "code", "name", "discountType", "discountValue", "active", "createdAt", "updatedAt"]
+    },
+    "Cashbook": {
+      "title": "Cashbook",
+      "description": "Business cashbook / ledger account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "balance": { "type": "integer" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "balance", "createdAt", "updatedAt"]
+    },
+    "CashEntry": {
+      "title": "CashEntry",
+      "description": "Manual income or expense ledger entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "cashbookId": { "type": "string" },
+        "cashbookName": { "type": "string" },
+        "entryType": { "type": "string", "enum": ["Pemasukan", "Pengeluaran"] },
+        "title": { "type": "string" },
+        "amount": { "type": "integer" },
+        "category": { "type": "string" },
+        "notes": { "type": "string" },
+        "occurredAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "entryType", "title", "amount", "occurredAtMillis", "createdAt", "updatedAt"]
+    },
+    "RentalTransaction": {
+      "title": "RentalTransaction",
+      "description": "Rental or retail POS transaction record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "receiptNumber": { "type": "string" },
+        "saleOnly": { "type": "boolean" },
+        "customTimeEnabled": { "type": "boolean" },
+        "startMillis": { "type": "integer" },
+        "endMillis": { "type": "integer" },
+        "durationValue": { "type": "integer" },
+        "rentUnit": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "deliveryEnabled": { "type": "boolean" },
+        "paymentStatus": { "type": "string", "enum": ["Terhutang", "Sebagian", "Lunas"] },
+        "transactionStatus": { "type": "string", "enum": ["Booking", "Aktif", "Selesai", "Dibatalkan"] },
+        "paymentMethod": { "type": "string" },
+        "paidAmount": { "type": "integer" },
+        "cashbookId": { "type": "string" },
+        "cashbookName": { "type": "string" },
+        "collateralUri": { "type": "string" },
+        "collateralName": { "type": "string" },
+        "notes": { "type": "string" },
+        "promoCode": { "type": "string" },
+        "discountEnabled": { "type": "boolean" },
+        "discountType": { "type": "string" },
+        "discountValue": { "type": "integer" },
+        "subtotal": { "type": "integer" },
+        "discountAmount": { "type": "integer" },
+        "totalAmount": { "type": "integer" },
+        "items": { "type": "array" },
+        "extraFees": { "type": "array" },
+        "deleted": { "type": "boolean" },
+        "deletedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "receiptNumber", "saleOnly", "startMillis", "endMillis", "durationValue", "rentUnit", "paymentStatus", "transactionStatus", "paidAmount", "subtotal", "discountAmount", "totalAmount", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/BusinessProfile" },
+      "description": "User-owned business profile and POS settings."
+    },
+    "/users/{userId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Product categories owned by the user."
+    },
+    "/users/{userId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Rental and sale products owned by the user."
+    },
+    "/users/{userId}/packages/{packageId}": {
+      "schema": { "$ref": "#/entities/ProductPackage" },
+      "description": "Bundled product packages owned by the user."
+    },
+    "/users/{userId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Customer directory owned by the user."
+    },
+    "/users/{userId}/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "Employee roster owned by the user."
+    },
+    "/users/{userId}/promos/{promoId}": {
+      "schema": { "$ref": "#/entities/Promo" },
+      "description": "Promo codes owned by the user."
+    },
+    "/users/{userId}/cashbooks/{cashbookId}": {
+      "schema": { "$ref": "#/entities/Cashbook" },
+      "description": "Cashbooks owned by the user."
+    },
+    "/users/{userId}/cashEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/CashEntry" },
+      "description": "Income and expense entries owned by the user."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/RentalTransaction" },
+      "description": "POS rental and sales transactions owned by the user."
+    }
+  }
+}
