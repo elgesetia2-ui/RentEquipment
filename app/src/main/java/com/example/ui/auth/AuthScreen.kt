@@ -113,7 +113,7 @@ fun AuthScreen(
 ) {
   val context = LocalContext.current
 
-  var selectedTab by remember { mutableIntStateOf(0) } // 0 = No HP, 1 = Email
+  var selectedTab by remember { mutableIntStateOf(0) } // 0 = Email, 1 = No HP
   var isRegisterMode by remember { mutableStateOf(false) }
 
   // Login inputs
@@ -654,7 +654,7 @@ fun AuthScreen(
 
       Spacer(Modifier.height(22.dp))
 
-      // Light Pill Toggle: No. Handphone | Email
+      // Light Pill Toggle: Email (Kiri) | No. Handphone (Kanan)
       Surface(
         shape = RoundedCornerShape(10.dp),
         color = BackgroundOffWhite,
@@ -669,7 +669,7 @@ fun AuthScreen(
             .padding(3.dp)
         ) {
           LoginSegmentTab(
-            label = "No. Handphone",
+            label = "Email",
             selected = selectedTab == 0,
             onClick = {
               selectedTab = 0
@@ -678,7 +678,7 @@ fun AuthScreen(
             modifier = Modifier.weight(1f)
           )
           LoginSegmentTab(
-            label = "Email",
+            label = "No. Handphone",
             selected = selectedTab == 1,
             onClick = {
               selectedTab = 1
@@ -691,34 +691,34 @@ fun AuthScreen(
 
       Spacer(Modifier.height(18.dp))
 
-      // No. Handphone or Email Input
+      // Email (0) or No. Handphone (1) Input
       Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
       ) {
         Text(
-          text = if (selectedTab == 0) "No. Handphone" else "Email",
+          text = if (selectedTab == 0) "Email" else "No. Handphone",
           style = MaterialTheme.typography.bodyMedium,
           color = TextPrimary,
           fontWeight = FontWeight.Medium
         )
         RentTapTextField(
-          value = if (selectedTab == 0) loginPhoneInput else loginEmailInput,
+          value = if (selectedTab == 0) loginEmailInput else loginPhoneInput,
           onValueChange = { value ->
             if (selectedTab == 0) {
-              loginPhoneInput = value.filter { it.isDigit() || it == '+' }
-            } else {
               loginEmailInput = value
+            } else {
+              loginPhoneInput = value.filter { it.isDigit() || it == '+' }
             }
             errorMessage = null
           },
-          placeholder = if (selectedTab == 0) "628987654321" else "nama@email.com",
+          placeholder = if (selectedTab == 0) "nama@email.com" else "628987654321",
           keyboardOptions = KeyboardOptions(
-            keyboardType = if (selectedTab == 0) KeyboardType.Phone else KeyboardType.Email
+            keyboardType = if (selectedTab == 0) KeyboardType.Email else KeyboardType.Phone
           ),
           modifier = Modifier.testTag("login_identifier_input")
         )
-        if (selectedTab == 0) {
+        if (selectedTab == 1) {
           val normPreview = normalizePhoneTo08(loginPhoneInput)
           if (normPreview.isNotBlank() && normPreview != loginPhoneInput) {
             Text(
@@ -810,22 +810,22 @@ fun AuthScreen(
       // Primary Burgundy Button ("Masuk")
       Button(
         onClick = {
-          val rawIdentifier = if (selectedTab == 0) loginPhoneInput.trim() else loginEmailInput.trim()
+          val rawIdentifier = if (selectedTab == 0) loginEmailInput.trim() else loginPhoneInput.trim()
           val isPreviewAdminShortcut = rawIdentifier.equals("admin", ignoreCase = true)
           if (rawIdentifier.isBlank()) {
             errorMessage = if (selectedTab == 0) {
-              "Masukkan nomor handphone terlebih dahulu."
-            } else {
               "Masukkan email terlebih dahulu."
+            } else {
+              "Masukkan nomor handphone terlebih dahulu."
             }
             return@Button
           }
-          if (selectedTab == 0 && !isPreviewAdminShortcut && normalizePhoneTo08(rawIdentifier).length < 8) {
-            errorMessage = "Format nomor handphone belum sesuai."
+          if (selectedTab == 0 && !isPreviewAdminShortcut && !rawIdentifier.contains("@")) {
+            errorMessage = "Format email belum sesuai."
             return@Button
           }
-          if (selectedTab == 1 && !isPreviewAdminShortcut && !rawIdentifier.contains("@")) {
-            errorMessage = "Format email belum sesuai."
+          if (selectedTab == 1 && !isPreviewAdminShortcut && normalizePhoneTo08(rawIdentifier).length < 8) {
+            errorMessage = "Format nomor handphone belum sesuai."
             return@Button
           }
           if (loginPasswordInput.length < 6) {
@@ -835,8 +835,8 @@ fun AuthScreen(
 
           val normalizedIdentifier = when {
             isPreviewAdminShortcut -> "admin"
-            selectedTab == 0 -> normalizePhoneTo08(rawIdentifier)
-            else -> normalizeEmail(rawIdentifier)
+            selectedTab == 0 -> normalizeEmail(rawIdentifier)
+            else -> normalizePhoneTo08(rawIdentifier)
           }
           val pending = PendingAuthCredentials(
             isRegister = false,
@@ -927,41 +927,7 @@ fun AuthScreen(
         }
       )
 
-      Spacer(Modifier.height(10.dp))
 
-      // Quick Preview Login Button
-      OutlinedButton(
-        onClick = {
-          errorMessage = null
-          val pending = PendingAuthCredentials(
-            isRegister = false,
-            identifier = "admin",
-            password = "123456",
-            adminName = "Admin / Pemilik"
-          )
-          onPreviewLogin(pending)
-        },
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, BurgundyPrimary.copy(alpha = 0.6f)),
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(46.dp)
-          .testTag("btn_quick_preview_login")
-      ) {
-        Icon(
-          imageVector = Icons.Default.Visibility,
-          contentDescription = null,
-          tint = BurgundyPrimary,
-          modifier = Modifier.size(18.dp)
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-          text = "Masuk Akun Preview (Admin)",
-          style = MaterialTheme.typography.bodyMedium,
-          color = BurgundyPrimary,
-          fontWeight = FontWeight.SemiBold
-        )
-      }
 
       Spacer(Modifier.height(16.dp))
 
@@ -1170,11 +1136,7 @@ fun AuthScreen(
       text = {
         Text(
           "• Masuk dengan Google: Hubungkan usaha Anda ke Firebase Cloud dan aktifkan sinkronisasi antar perangkat & cache offline.\n\n" +
-          "• Pemilik/Admin & Karyawan: Setelah terhubung, gunakan No. Handphone atau Email beserta Password yang terdaftar.\n\n" +
-          "• Akun Preview (Uji Coba Lokal):\n" +
-          "  - Login: admin atau admin@rentcamp.local atau 081234567890\n" +
-          "  - Password: 123456\n" +
-          "  (Atau klik tombol 'Masuk Akun Preview (Admin)' di layar utama login)",
+          "• Pemilik/Admin & Karyawan: Setelah terhubung, gunakan No. Handphone atau Email beserta Password yang terdaftar.",
           style = MaterialTheme.typography.bodyMedium,
           modifier = Modifier.verticalScroll(rememberScrollState())
         )

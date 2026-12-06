@@ -176,7 +176,7 @@ class RentTapViewModel(
       )
     }.stateIn(
       scope = viewModelScope,
-      started = SharingStarted.WhileSubscribed(5000L),
+      started = SharingStarted.Eagerly,
       initialValue = UiState.Success(currentPreviewSnapshot())
     )
   } else {

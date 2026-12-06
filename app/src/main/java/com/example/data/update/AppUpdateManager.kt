@@ -47,7 +47,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-const val DEFAULT_RAW_VERSION_URL = "https://raw.githubusercontent.com/elgesetia2-ui/CampRent/main/version.json"
+const val DEFAULT_RAW_VERSION_URL = "https://raw.githubusercontent.com/elgesetia2-ui/RentEquipment/main/version.json"
 
 data class AppUpdateInfo(
   val appName: String = "RentCamp",
