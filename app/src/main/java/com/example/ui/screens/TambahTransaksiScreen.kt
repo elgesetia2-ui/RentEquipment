@@ -364,7 +364,7 @@ fun TambahTransaksiScreen(
     if (uri != null) {
       scope.launch {
         val persisted = withContext(Dispatchers.IO) {
-          ImageCompressionUtils.compressImageUri(context, uri).uriString
+          ImageCompressionUtils.compressToDataUri(context, uri)
         }
         collateralUri = persisted
       }

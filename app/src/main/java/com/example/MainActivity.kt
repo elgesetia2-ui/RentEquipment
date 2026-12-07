@@ -618,7 +618,7 @@ private fun RentTapAuthenticatedShell(
             )
           }
 
-          composable("produk") {
+           composable("produk") {
             ProdukScreen(
               workspace = workspace,
               viewModel = viewModel,
@@ -631,6 +631,11 @@ private fun RentTapAuthenticatedShell(
               onEditProduct = { prodId ->
                 if (prodId.isNotBlank()) {
                   navController.navigate("tambah_produk?id=${Uri.encode(prodId)}") { launchSingleTop = true }
+                }
+              },
+              onCopyProduct = { prodId ->
+                if (prodId.isNotBlank()) {
+                  navController.navigate("tambah_produk?id=${Uri.encode(prodId)}&copy=true") { launchSingleTop = true }
                 }
               },
               onAddProduct = { navController.navigate("tambah_produk") }
@@ -652,6 +657,11 @@ private fun RentTapAuthenticatedShell(
                   navController.navigate("tambah_produk?id=${Uri.encode(id)}") { launchSingleTop = true }
                 }
               },
+              onCopy = { id ->
+                if (id.isNotBlank()) {
+                  navController.navigate("tambah_produk?id=${Uri.encode(id)}&copy=true") { launchSingleTop = true }
+                }
+              },
               onRentProduct = {
                 navController.navigate("tambah_transaksi") {
                   popUpTo("dashboard") { saveState = true }
@@ -662,20 +672,26 @@ private fun RentTapAuthenticatedShell(
           }
 
           composable(
-            route = "tambah_produk?id={id}",
+            route = "tambah_produk?id={id}&copy={copy}",
             arguments = listOf(
               navArgument("id") {
                 type = NavType.StringType
                 nullable = true
                 defaultValue = null
+              },
+              navArgument("copy") {
+                type = NavType.BoolType
+                defaultValue = false
               }
             )
           ) { entry ->
             val prodId = entry.arguments?.getString("id")
+            val isCopy = entry.arguments?.getBoolean("copy") ?: false
             TambahProdukScreen(
               workspace = workspace,
               viewModel = viewModel,
-              editingProductId = prodId,
+              editingProductId = if (isCopy) null else prodId,
+              copyingProductId = if (isCopy) prodId else null,
               onBack = { navController.popBackStack() }
             )
           }

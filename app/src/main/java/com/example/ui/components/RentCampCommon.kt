@@ -339,21 +339,33 @@ fun RentTapBottomBar(
   currentRoute: String,
   onNavigate: (String) -> Unit
 ) {
-  Surface(
-    color = SurfaceWhite,
-    shadowElevation = 8.dp,
-    modifier = Modifier.fillMaxWidth()
+  val isAddActive = currentRoute == "tambah_transaksi"
+  val fabGradient = if (isAddActive) {
+    Brush.verticalGradient(listOf(Color(0xFFA82855), BurgundyPrimary, Color(0xFF6B1431)))
+  } else {
+    Brush.verticalGradient(listOf(Color(0xFF8E2147), BurgundyPrimary, Color(0xFF5E122B)))
+  }
+
+  Box(
+    modifier = Modifier
+      .fillMaxWidth()
+      .navigationBarsPadding(),
+    contentAlignment = Alignment.BottomCenter
   ) {
-    Column {
-      HorizontalDivider(color = DividerLight, thickness = 1.dp)
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .navigationBarsPadding()
-          .height(66.dp)
-      ) {
+    // 1. Navigation bar body with top padding to allow the FAB to float freely without clipping
+    Surface(
+      color = SurfaceWhite,
+      shadowElevation = 8.dp,
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(top = 16.dp)
+    ) {
+      Column(modifier = Modifier.fillMaxWidth()) {
+        HorizontalDivider(color = DividerLight, thickness = 1.dp)
         Row(
-          modifier = Modifier.fillMaxSize(),
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceAround
         ) {
@@ -371,7 +383,7 @@ fun RentTapBottomBar(
             tag = "nav_transaksi",
             onClick = { onNavigate("transaksi") }
           )
-          Spacer(modifier = Modifier.width(68.dp))
+          Spacer(modifier = Modifier.width(72.dp))
           BottomNavItem(
             label = "Laporan",
             selected = currentRoute == "laporan",
@@ -387,43 +399,36 @@ fun RentTapBottomBar(
             onClick = { onNavigate("akun") }
           )
         }
+      }
+    }
 
-        // Center elevated gradient squircle + FAB
-        val isAddActive = currentRoute == "tambah_transaksi"
-        val fabGradient = if (isAddActive) {
-          Brush.linearGradient(listOf(Color(0xFF9E2D55), BurgundyPrimary))
-        } else {
-          Brush.linearGradient(listOf(Color(0xFF7D2345), BurgundyPrimary))
-        }
-        Surface(
-          onClick = { onNavigate("tambah_transaksi") },
-          shape = RoundedCornerShape(18.dp),
-          color = Color.Transparent,
-          border = BorderStroke(
-            width = if (isAddActive) 2.dp else 1.5.dp,
-            color = Color.White
-          ),
-          shadowElevation = if (isAddActive) 8.dp else 6.dp,
-          modifier = Modifier
-            .align(Alignment.TopCenter)
-            .offset(y = (-12).dp)
-            .size(56.dp)
-            .testTag("nav_add_transaction")
-        ) {
-          Box(
-            modifier = Modifier
-              .fillMaxSize()
-              .background(fabGradient),
-            contentAlignment = Alignment.Center
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.Add,
-              contentDescription = "Tambah Transaksi",
-              tint = Color.White,
-              modifier = Modifier.size(30.dp)
-            )
-          }
-        }
+    // 2. Center elevated floating squircle FAB (completely unclipped at the top)
+    Surface(
+      onClick = { onNavigate("tambah_transaksi") },
+      shape = RoundedCornerShape(20.dp),
+      color = Color.Transparent,
+      border = BorderStroke(
+        width = if (isAddActive) 3.dp else 2.5.dp,
+        color = Color.White
+      ),
+      shadowElevation = if (isAddActive) 10.dp else 8.dp,
+      modifier = Modifier
+        .align(Alignment.TopCenter)
+        .size(58.dp)
+        .testTag("nav_add_transaction")
+    ) {
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .background(fabGradient),
+        contentAlignment = Alignment.Center
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Add,
+          contentDescription = "Tambah Transaksi",
+          tint = Color.White,
+          modifier = Modifier.size(32.dp)
+        )
       }
     }
   }

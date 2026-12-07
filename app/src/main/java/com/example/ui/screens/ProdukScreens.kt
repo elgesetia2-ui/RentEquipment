@@ -125,6 +125,7 @@ fun ProdukScreen(
   onBack: () -> Unit,
   onOpenDetail: (String) -> Unit,
   onEditProduct: (String) -> Unit = {},
+  onCopyProduct: (String) -> Unit = {},
   onAddProduct: () -> Unit
 ) {
   BackHandler { onBack() }
@@ -504,6 +505,30 @@ fun ProdukScreen(
           }
         }
 
+        // Copy option (Salin)
+        if (workspace.activeOperator.hasPermission("prod_copy")) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable {
+                val id = prod.id
+                selectedProductForAction = null
+                onCopyProduct(id)
+              }
+              .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Inventory2,
+              contentDescription = "Salin",
+              tint = TextPrimary,
+              modifier = Modifier.size(24.dp)
+            )
+            Spacer(Modifier.width(16.dp))
+            Text("Salin", style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
+          }
+        }
+
         // Tandai Tidak Tersedia / Tandai Tersedia
         if (workspace.activeOperator.hasPermission("prod_toggle")) {
           Row(
@@ -609,6 +634,7 @@ fun DetailProdukDialog(
   operator: com.example.data.model.ActiveOperatorSession = com.example.data.model.ActiveOperatorSession(),
   onDismiss: () -> Unit,
   onEdit: (String) -> Unit,
+  onCopy: (String) -> Unit = {},
   viewModel: RentTapViewModel? = null
 ) {
   var showMenu by remember { mutableStateOf(false) }
@@ -680,13 +706,8 @@ fun DetailProdukDialog(
                       text = { Text("Salin Produk") },
                       onClick = {
                         showMenu = false
-                        viewModel?.saveProduct(
-                          product = product.copy(
-                            id = "",
-                            name = "${product.name} (Salinan)"
-                          ),
-                          successMessage = "Produk disalin"
-                        )
+                        onDismiss()
+                        onCopy(product.id)
                       }
                     )
                   }
@@ -901,6 +922,7 @@ fun DetailProdukScreen(
   viewModel: RentTapViewModel,
   onBack: () -> Unit,
   onEdit: (String) -> Unit,
+  onCopy: (String) -> Unit = {},
   onRentProduct: () -> Unit = {}
 ) {
   BackHandler { onBack() }
@@ -917,6 +939,7 @@ fun DetailProdukScreen(
         operator = workspace.activeOperator,
         onDismiss = onBack,
         onEdit = onEdit,
+        onCopy = onCopy,
         viewModel = viewModel
       )
     } else {
@@ -938,14 +961,19 @@ fun TambahProdukScreen(
   workspace: RentTapWorkspaceState,
   viewModel: RentTapViewModel,
   editingProductId: String? = null,
+  copyingProductId: String? = null,
   onBack: () -> Unit
 ) {
   BackHandler { onBack() }
-  val existing = remember(editingProductId, workspace.products) {
-    workspace.products.find { it.id == editingProductId }
+  val targetId = editingProductId ?: copyingProductId
+  val existing = remember(targetId, workspace.products) {
+    workspace.products.find { it.id == targetId }
   }
+  val isCopy = copyingProductId != null
 
-  var name by remember(existing) { mutableStateOf(existing?.name ?: "") }
+  var name by remember(existing, isCopy) { 
+    mutableStateOf(if (isCopy && existing != null) "${existing.name} (Salinan)" else (existing?.name ?: "")) 
+  }
   var selectedCategoryId by remember(existing) { mutableStateOf(existing?.categoryId ?: "") }
   var selectedCategoryName by remember(existing) { mutableStateOf(existing?.categoryName ?: "") }
   var showCategoryMenu by remember { mutableStateOf(false) }
@@ -996,7 +1024,7 @@ fun TambahProdukScreen(
       scope.launch {
         isCompressingPhoto = true
         val persisted = withContext(Dispatchers.IO) {
-          ImageCompressionUtils.compressImageUri(context, uri).uriString
+          ImageCompressionUtils.compressToDataUri(context, uri)
         }
         imageKey = persisted
         isCompressingPhoto = false
@@ -1010,7 +1038,11 @@ fun TambahProdukScreen(
       .background(SurfaceWhite)
   ) {
     RentTapTopBar(
-      title = if (existing == null) "Tambah Produk" else "Ubah Produk",
+      title = when {
+        isCopy -> "Salin Produk"
+        existing == null -> "Tambah Produk"
+        else -> "Ubah Produk"
+      },
       onBack = onBack
     )
 
@@ -1408,7 +1440,7 @@ fun TambahProdukScreen(
               return@RentTapPrimaryButton
             }
             val prod = Product(
-              id = existing?.id ?: "",
+              id = if (isCopy) "" else (existing?.id ?: ""),
               name = name.trim(),
               categoryId = selectedCategoryId,
               categoryName = selectedCategoryName,
@@ -1425,7 +1457,10 @@ fun TambahProdukScreen(
               imageKey = imageKey,
               packagePrices = packagePrices.filter { it.duration > 0L && it.price > 0L }
             )
-            viewModel.saveProduct(prod) { onBack() }
+            viewModel.saveProduct(
+              product = prod,
+              successMessage = if (isCopy) "Produk disalin" else null
+            ) { onBack() }
           },
           modifier = Modifier.fillMaxWidth(),
           tag = "btn_save_product"
