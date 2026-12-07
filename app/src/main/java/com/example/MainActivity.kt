@@ -143,6 +143,7 @@ private fun RentTapRootApp() {
   var forceRefreshNextToken by remember { mutableStateOf(false) }
   var isPreviewMode by remember { mutableStateOf(false) }
   var hasSignedOutManually by remember { mutableStateOf(false) }
+  var authSessionNonce by remember { mutableIntStateOf(0) }
   var previewSessionNonce by remember { mutableIntStateOf(0) }
   var pendingAuthCredentials by remember { mutableStateOf<PendingAuthCredentials?>(null) }
   val rootScope = rememberCoroutineScope()
@@ -201,8 +202,10 @@ private fun RentTapRootApp() {
           isPreviewMode = false
           verifiedUserId = null
           rawAuthUserId = null
+          authSessionNonce += 1
         },
         onSignOutComplete = {
+          authSessionNonce += 1
           forceRefreshNextToken = true
           rawAuthUserId = Firebase.auth.currentUser?.uid
           isSigningOut = false
@@ -220,6 +223,7 @@ private fun RentTapRootApp() {
         onAuthSuccess = {
           hasSignedOutManually = false
           forceRefreshNextToken = true
+          authSessionNonce += 1
           rawAuthUserId = Firebase.auth.currentUser?.uid
         },
         onUnauthenticated = { /* Tetap di layar login */ },
@@ -239,7 +243,7 @@ private fun RentTapRootApp() {
 
   var retryNonce by remember { mutableIntStateOf(0) }
   val activeUid = verifiedUserId
-  if (rawAuthUserId != null && activeUid == null && !isPreviewMode && !isSigningOut) {
+  if (isSigningOut || (rawAuthUserId != null && activeUid == null && !isPreviewMode)) {
     Box(
       modifier = Modifier.fillMaxSize(),
       contentAlignment = Alignment.Center
@@ -249,7 +253,11 @@ private fun RentTapRootApp() {
         verticalArrangement = Arrangement.spacedBy(12.dp)
       ) {
         CircularProgressIndicator(color = BurgundyPrimary)
-        Text("Menyiapkan sesi cloud...", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+        Text(
+          text = if (isSigningOut) "Mengakhiri sesi..." else "Menyiapkan sesi cloud...",
+          style = MaterialTheme.typography.bodyMedium,
+          color = TextSecondary
+        )
       }
     }
   } else if (activeUid == null && !isPreviewMode) {
@@ -257,6 +265,7 @@ private fun RentTapRootApp() {
       onAuthSuccess = { pending ->
         hasSignedOutManually = false
         forceRefreshNextToken = true
+        authSessionNonce += 1
         pendingAuthCredentials = pending
         rawAuthUserId = Firebase.auth.currentUser?.uid
       },
@@ -269,10 +278,10 @@ private fun RentTapRootApp() {
     )
   } else {
     val sessionKey = activeUid ?: "preview-admin-$previewSessionNonce"
-    key(sessionKey, retryNonce) {
+    key(sessionKey, authSessionNonce, retryNonce) {
       RentTapAuthenticatedShell(
         currentUserId = sessionKey,
-        viewModelKey = "$sessionKey-$retryNonce",
+        viewModelKey = "$sessionKey-$authSessionNonce-$retryNonce",
         isPreviewMode = activeUid == null && isPreviewMode,
         pendingAuthCredentials = pendingAuthCredentials,
         onClearPendingAuth = { pendingAuthCredentials = null },
@@ -369,6 +378,8 @@ private fun RentTapAuthenticatedShell(
   if (successWorkspace != null &&
     !isPreviewMode &&
     isInitialSeedDone &&
+    successWorkspace.isWorkspaceOwner &&
+    successWorkspace.activeOperator.isAdmin &&
     successWorkspace.profile.businessName.isBlank() &&
     pendingAuthCredentials == null
   ) {
@@ -826,7 +837,10 @@ private fun RentTapTopToastPopup(
       lower.contains("kurang") ||
       lower.contains("minimal") ||
       lower.contains("salah") ||
-      lower.contains("tidak cocok")
+      lower.contains("tidak cocok") ||
+      lower.contains("dinonaktifkan") ||
+      lower.contains("hanya akun pemilik") ||
+      lower.contains("hanya pemilik")
   }
 
   key(seq) {

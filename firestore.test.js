@@ -434,3 +434,124 @@ test("Google sign-in initial workspace seed and all subcollection list queries s
   }
 });
 
+test("Registered active employee with verified Google email can access owner workspace; admins & employee mutations remain owner-only", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "owner@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const empUid = "emp_kasir_789";
+  const empEmail = "kasir.toko@gmail.com";
+  const empDb = testEnv.authenticatedContext(empUid, {
+    email: empEmail,
+    email_verified: true,
+  }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "stranger@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  // Seed owner profile, admin, product, and employee + employeeDirectory
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      ownerAdminId: "primary_admin",
+      ownerEmail: "owner@gmail.com",
+      businessName: "Garasi Outdoor",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("admins").doc("primary_admin").set({
+      userId: ALICE_UID,
+      name: "Pemilik",
+      email: "owner@gmail.com",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("employees").doc("emp_kasir").set({
+      userId: ALICE_UID,
+      name: "Budi Kasir",
+      phone: "08123456789",
+      email: empEmail,
+      role: "Kasir",
+      permissions: ["dashboard_view", "trx_view", "trx_add"],
+      accessCodeHash: "hash123",
+      active: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("employeeDirectory").doc(empEmail).set({
+      ownerUid: ALICE_UID,
+      employeeId: "emp_kasir",
+      email: empEmail,
+      name: "Budi Kasir",
+      role: "Kasir",
+      active: true,
+      updatedAt: now,
+    })
+  );
+
+  // Employee and other owners can get directory doc to check uniqueness/lookup; listing is forbidden
+  await assertSucceeds(empDb.collection("employeeDirectory").doc(empEmail).get());
+  await assertSucceeds(bobDb.collection("employeeDirectory").doc(empEmail).get());
+  await assertFails(bobDb.collection("employeeDirectory").doc(empEmail).update({ active: false }));
+  await assertFails(empDb.collection("employeeDirectory").get());
+
+  // Active employee can read owner's workspace, products, and employees list, and create a product
+  await assertSucceeds(empDb.collection("users").doc(ALICE_UID).get());
+  await assertSucceeds(empDb.collection("users").doc(ALICE_UID).collection("products").get());
+  await assertSucceeds(empDb.collection("users").doc(ALICE_UID).collection("employees").get());
+  await assertSucceeds(
+    empDb.collection("users").doc(ALICE_UID).collection("products").doc("prod_emp").set({
+      userId: ALICE_UID,
+      name: "Matras Angin",
+      forRent: true,
+      forSale: false,
+      rentPrice: 15000,
+      rentUnit: "Hari",
+      salePrice: 0,
+      useStock: true,
+      stock: 5,
+      available: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Employee CANNOT read or write admins, CANNOT modify employees/directory, and CANNOT tamper ownerEmail
+  await assertFails(empDb.collection("users").doc(ALICE_UID).collection("admins").get());
+  await assertFails(
+    empDb.collection("users").doc(ALICE_UID).collection("employees").doc("emp_kasir").update({
+      role: "Admin",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    empDb.collection("users").doc(ALICE_UID).update({
+      ownerEmail: empEmail,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Stranger (Bob) still denied across everything
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("products").get());
+
+  // When owner deactivates employee in directory, employee access is immediately revoked
+  await assertSucceeds(
+    aliceDb.collection("employeeDirectory").doc(empEmail).update({
+      active: false,
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+  await assertFails(empDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(empDb.collection("users").doc(ALICE_UID).collection("products").get());
+});
+
+

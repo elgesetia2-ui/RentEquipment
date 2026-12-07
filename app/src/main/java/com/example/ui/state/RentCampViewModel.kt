@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
@@ -85,6 +86,7 @@ data class PopularProductStat(
 
 data class RentTapWorkspaceState(
   val activeWorkspaceId: String = PRIMARY_WORKSPACE_ID,
+  val isWorkspaceOwner: Boolean = true,
   val admins: List<AdminAccount> = emptyList(),
   val activeOperator: ActiveOperatorSession = ActiveOperatorSession(),
   val profile: BusinessProfile = BusinessProfile(),
@@ -156,6 +158,9 @@ class RentTapViewModel(
   private val _isInitialSeedDone = MutableStateFlow(isPreviewMode || repository == null)
   val isInitialSeedDone: StateFlow<Boolean> = _isInitialSeedDone
 
+  private val _isWorkspaceOwner = MutableStateFlow(true)
+  private val _bootstrapError = MutableStateFlow<String?>(null)
+
   private var initialSeedJob: Job? = null
 
   private fun <T> Flow<T>.toUiState(tagName: String, fallbackError: String): StateFlow<UiState<T>> =
@@ -217,69 +222,97 @@ class RentTapViewModel(
     )
   } else {
     _isInitialSeedDone
-      .filter { it }
+      .combine(_bootstrapError) { seeded, bootErr -> seeded to bootErr }
+      .filter { (seeded, bootErr) -> seeded || bootErr != null }
       .take(1)
-      .flatMapLatest {
-        combine(
+      .flatMapLatest { (seeded, bootErr) ->
+        if (!seeded && bootErr != null) {
+          flow<RentTapWorkspaceState> { throw IllegalStateException(bootErr) }
+        } else {
           combine(
-            repository.observeBusinessProfile(),
-            repository.observeCategories(),
-            repository.observeProducts(),
-            repository.observePackages(),
-            repository.observeCustomers()
-          ) { profile, categories, products, packages, customers ->
-            RentTapWorkspaceState(
-              profile = profile,
-              categories = categories,
-              products = products,
-              packages = packages,
-              customers = customers
-            )
-          },
-          combine(
-            repository.observeEmployees(),
-            repository.observePromos(),
-            repository.observeCashbooks(),
-            repository.observeCashEntries(),
-            repository.observeTransactions()
-          ) { employees, promos, cashbooks, cashEntries, transactions ->
-            Triple(employees, promos, Triple(cashbooks, cashEntries, transactions))
-          },
-          combine(
-            repository.observeAdmins(),
-            _activeOperator
-          ) { admins, operator ->
-            Pair(admins, operator)
-          }
-        ) { firstHalf, secondHalf, meta ->
-          val allTransactions = secondHalf.third.third
-          val adminsList = meta.first
-          val currentOperator = meta.second.let { op ->
-            if (op.isAdmin && op.email.isBlank() && adminsList.isNotEmpty()) {
+            combine(
+              repository.observeBusinessProfile(),
+              repository.observeCategories(),
+              repository.observeProducts(),
+              repository.observePackages(),
+              repository.observeCustomers()
+            ) { profile, categories, products, packages, customers ->
+              RentTapWorkspaceState(
+                profile = profile,
+                categories = categories,
+                products = products,
+                packages = packages,
+                customers = customers
+              )
+            },
+            combine(
+              repository.observeEmployees(),
+              repository.observePromos(),
+              repository.observeCashbooks(),
+              repository.observeCashEntries(),
+              repository.observeTransactions()
+            ) { employees, promos, cashbooks, cashEntries, transactions ->
+              Triple(employees, promos, Triple(cashbooks, cashEntries, transactions))
+            },
+            combine(
+              repository.observeAdmins(),
+              _activeOperator,
+              _isWorkspaceOwner
+            ) { admins, operator, isOwner ->
+              Triple(admins, operator, isOwner)
+            }
+          ) { firstHalf, secondHalf, meta ->
+            val allTransactions = secondHalf.third.third
+            val employeesList = secondHalf.first
+            val adminsList = meta.first
+            val rawOperator = meta.second
+            val isOwner = meta.third
+            val currentOperator = if (rawOperator.employeeId.isNotBlank()) {
+              val matchedEmp = employeesList.find { it.id == rawOperator.employeeId }
+              if (matchedEmp == null || !matchedEmp.active) {
+                if (!isOwner) {
+                  throw IllegalStateException("Akun karyawan Anda (${rawOperator.displayName}) dinonaktifkan atau dihapus oleh Pemilik usaha.")
+                } else {
+                  rawOperator.copy(workspaceId = PRIMARY_WORKSPACE_ID)
+                }
+              } else {
+                rawOperator.copy(
+                  isAdmin = false,
+                  displayName = matchedEmp.name.ifBlank { rawOperator.displayName },
+                  email = matchedEmp.email,
+                  phone = matchedEmp.phone,
+                  roleLabel = matchedEmp.role.ifBlank { "Kasir" },
+                  workspaceId = PRIMARY_WORKSPACE_ID,
+                  employeeId = matchedEmp.id,
+                  permissions = matchedEmp.permissions.toSet()
+                )
+              }
+            } else if (rawOperator.isAdmin && rawOperator.email.isBlank() && adminsList.isNotEmpty()) {
               val primaryAdmin = adminsList.first()
-              op.copy(
-                displayName = primaryAdmin.name.ifBlank { op.displayName },
+              rawOperator.copy(
+                displayName = primaryAdmin.name.ifBlank { rawOperator.displayName },
                 email = primaryAdmin.email,
                 phone = primaryAdmin.phone,
                 workspaceId = PRIMARY_WORKSPACE_ID
               )
             } else {
-              op.copy(workspaceId = PRIMARY_WORKSPACE_ID)
+              rawOperator.copy(workspaceId = PRIMARY_WORKSPACE_ID)
             }
+            firstHalf.copy(
+              activeWorkspaceId = PRIMARY_WORKSPACE_ID,
+              isWorkspaceOwner = isOwner,
+              admins = adminsList,
+              activeOperator = currentOperator,
+              employees = employeesList,
+              promos = secondHalf.second,
+              cashbooks = secondHalf.third.first,
+              cashEntries = secondHalf.third.second,
+              transactions = allTransactions.filter { !it.deleted },
+              deletedTransactions = allTransactions
+                .filter { it.deleted }
+                .sortedByDescending { if (it.deletedAtMillis > 0L) it.deletedAtMillis else it.startMillis }
+            )
           }
-          firstHalf.copy(
-            activeWorkspaceId = PRIMARY_WORKSPACE_ID,
-            admins = adminsList,
-            activeOperator = currentOperator,
-            employees = secondHalf.first,
-            promos = secondHalf.second,
-            cashbooks = secondHalf.third.first,
-            cashEntries = secondHalf.third.second,
-            transactions = allTransactions.filter { !it.deleted },
-            deletedTransactions = allTransactions
-              .filter { it.deleted }
-              .sortedByDescending { if (it.deletedAtMillis > 0L) it.deletedAtMillis else it.startMillis }
-          )
         }
       }.toUiState("workspace", "Gagal memuat data usaha")
   }
@@ -287,14 +320,35 @@ class RentTapViewModel(
   init {
     if (!isPreviewMode && repository != null) {
       initialSeedJob = viewModelScope.launch {
-        try {
-          repository.ensureInitialWorkspaceSeeded()
-            .onFailure { err ->
-              _messages.tryEmit(err.localizedMessage ?: "Gagal menyiapkan data awal")
+        repository.ensureInitialWorkspaceSeeded()
+          .onSuccess { bootstrap ->
+            _isWorkspaceOwner.value = bootstrap.isWorkspaceOwner
+            if (!bootstrap.isWorkspaceOwner && bootstrap.linkedEmployee != null) {
+              val emp = bootstrap.linkedEmployee
+              _activeOperator.value = ActiveOperatorSession(
+                isAdmin = false,
+                displayName = emp.name,
+                email = emp.email,
+                phone = emp.phone,
+                roleLabel = emp.role.ifBlank { "Kasir" },
+                workspaceId = PRIMARY_WORKSPACE_ID,
+                employeeId = emp.id,
+                permissions = emp.permissions.toSet()
+              )
+            } else {
+              _activeOperator.value = ActiveOperatorSession(
+                isAdmin = true,
+                displayName = "Admin / Pemilik",
+                workspaceId = PRIMARY_WORKSPACE_ID
+              )
             }
-        } finally {
-          _isInitialSeedDone.value = true
-        }
+            _isInitialSeedDone.value = true
+          }
+          .onFailure { err ->
+            val msg = err.localizedMessage ?: "Gagal menyiapkan data awal"
+            _bootstrapError.value = msg
+            _messages.tryEmit(msg)
+          }
       }
     }
   }
@@ -462,7 +516,13 @@ class RentTapViewModel(
             defaultRentalUnit = if (defaultRentalUnit.isNotBlank()) safeRentUnit(defaultRentalUnit) else ws.profile.defaultRentalUnit,
             ownerEmail = if (businessName.isNotBlank()) cleanEmail else cleanEmail.ifBlank { ws.profile.ownerEmail },
             ownerName = updatedAdmin.name,
-            phone = businessPhone?.trim()?.ifBlank { cleanPhone } ?: cleanPhone.ifBlank { ws.profile.phone }
+            phone = if (businessPhone != null) {
+              businessPhone.trim().take(30)
+            } else if (businessName.isNotBlank()) {
+              cleanPhone
+            } else {
+              ws.profile.phone.ifBlank { cleanPhone }
+            }
           )
         )
       }

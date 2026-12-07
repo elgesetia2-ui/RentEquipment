@@ -1135,8 +1135,9 @@ fun AuthScreen(
       title = { Text("Bantuan RentCamp", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
       text = {
         Text(
-          "• Masuk dengan Google: Hubungkan usaha Anda ke Firebase Cloud dan aktifkan sinkronisasi antar perangkat & cache offline.\n\n" +
-          "• Pemilik/Admin & Karyawan: Setelah terhubung, gunakan No. Handphone atau Email beserta Password yang terdaftar.",
+          "• Pemilik Usaha: Masuk dengan Google untuk menghubungkan usaha ke cloud dan mengelola toko.\n\n" +
+          "• Karyawan (HP Sendiri): Pastikan Pemilik sudah mendaftarkan email Gmail Anda di menu Karyawan, lalu tekan Masuk dengan Google.\n\n" +
+          "• Ganti Karyawan (1 HP Bersama): Setelah masuk, buka menu Akun lalu pilih Ganti Karyawan menggunakan No. HP / Email dan Password.",
           style = MaterialTheme.typography.bodyMedium,
           modifier = Modifier.verticalScroll(rememberScrollState())
         )

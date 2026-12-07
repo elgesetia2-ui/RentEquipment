@@ -54,6 +54,12 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
+data class WorkspaceBootstrapResult(
+  val workspaceOwnerUid: String,
+  val isWorkspaceOwner: Boolean,
+  val linkedEmployee: Employee? = null
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class RentTapRepository(
   private val db: FirebaseFirestore,
@@ -67,7 +73,18 @@ class RentTapRepository(
 
   private val _activeWorkspaceId = MutableStateFlow(PRIMARY_WORKSPACE_ID)
 
+  @Volatile
+  private var resolvedWorkspaceOwnerUid: String? = null
+
+  @Volatile
+  private var workspaceOwnedByCurrentUser: Boolean = true
+
   fun currentAuthUid(): String? = auth.currentUser?.uid
+
+  fun isWorkspaceOwner(): Boolean = workspaceOwnedByCurrentUser
+
+  private fun requireWorkspaceOwnerUid(): String =
+    resolvedWorkspaceOwnerUid?.takeIf { it.isNotBlank() } ?: requireUserId()
 
   suspend fun ensureAuthTokenReady(forceRefresh: Boolean = false) {
     try {
@@ -92,13 +109,38 @@ class RentTapRepository(
     @Suppress("UNUSED_PARAMETER") workspaceId: String = PRIMARY_WORKSPACE_ID
   ): String = "users/$uid"
 
+  private fun isValidEmailDocId(email: String): Boolean =
+    email.length in 3..150 && !email.contains("/") && email.contains("@") &&
+      email.substringBefore("@").isNotBlank() && email.substringAfter("@").isNotBlank()
+
+  private fun employeeDirectoryDoc(email: String): DocumentReference =
+    db.collection("employeeDirectory").document(email)
+
+  private fun buildEmployeeDirectoryMap(
+    ownerUid: String,
+    employeeId: String,
+    email: String,
+    name: String,
+    role: String,
+    active: Boolean
+  ): Map<String, Any> = mapOf(
+    "ownerUid" to ownerUid,
+    "employeeId" to employeeId,
+    "email" to email,
+    "name" to name.ifBlank { "Karyawan" }.take(100),
+    "role" to role.ifBlank { "Kasir" }.take(50),
+    "active" to active,
+    "updatedAt" to FieldValue.serverTimestamp()
+  )
+
   private fun <T> observeSubcollection(
     collectionName: String,
     clazz: Class<T>,
     sortSelector: (T) -> String = { "" }
   ): Flow<List<T>> = _activeWorkspaceId.flatMapLatest { wsId ->
     flow {
-      val uid = requireUserId()
+      val authUid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       val path = "${workspacePath(uid, wsId)}/$collectionName"
       emitAll(
         workspaceRoot(uid, wsId).collection(collectionName)
@@ -113,7 +155,7 @@ class RentTapRepository(
               .firstOrNull()
             if (firestoreError == null && error is CancellationException) throw error
             val exceptionToLog = firestoreError ?: (error as? Exception)
-            if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+            if (exceptionToLog != null && auth.currentUser?.uid == authUid) {
               handleFirestoreError(exceptionToLog, OperationType.LIST, path)
             }
             throw error
@@ -124,7 +166,8 @@ class RentTapRepository(
 
   fun observeBusinessProfile(): Flow<BusinessProfile> = _activeWorkspaceId.flatMapLatest { wsId ->
     flow {
-      val uid = requireUserId()
+      val authUid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       val path = workspacePath(uid, wsId)
       emitAll(
         workspaceRoot(uid, wsId)
@@ -141,7 +184,7 @@ class RentTapRepository(
               .firstOrNull()
             if (firestoreError == null && error is CancellationException) throw error
             val exceptionToLog = firestoreError ?: (error as? Exception)
-            if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+            if (exceptionToLog != null && auth.currentUser?.uid == authUid) {
               handleFirestoreError(exceptionToLog, OperationType.GET, path)
             }
             throw error
@@ -151,7 +194,12 @@ class RentTapRepository(
   }
 
   fun observeAdmins(): Flow<List<AdminAccount>> = flow {
-    val uid = requireUserId()
+    if (!isWorkspaceOwner()) {
+      emit(emptyList())
+      return@flow
+    }
+    val authUid = requireUserId()
+    val uid = requireWorkspaceOwnerUid()
     val path = "users/$uid/admins"
     emitAll(
       userDoc(uid).collection("admins")
@@ -166,7 +214,7 @@ class RentTapRepository(
             .firstOrNull()
           if (firestoreError == null && error is CancellationException) throw error
           val exceptionToLog = firestoreError ?: (error as? Exception)
-          if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+          if (exceptionToLog != null && auth.currentUser?.uid == authUid) {
             handleFirestoreError(exceptionToLog, OperationType.LIST, path)
           }
           throw error
@@ -202,7 +250,8 @@ class RentTapRepository(
 
   fun observeTransactions(): Flow<List<RentalTransaction>> = _activeWorkspaceId.flatMapLatest { wsId ->
     flow {
-      val uid = requireUserId()
+      val authUid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       val path = "${workspacePath(uid, wsId)}/transactions"
       emitAll(
         workspaceRoot(uid, wsId).collection("transactions")
@@ -219,7 +268,7 @@ class RentTapRepository(
               .firstOrNull()
             if (firestoreError == null && error is CancellationException) throw error
             val exceptionToLog = firestoreError ?: (error as? Exception)
-            if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+            if (exceptionToLog != null && auth.currentUser?.uid == authUid) {
               handleFirestoreError(exceptionToLog, OperationType.LIST, path)
             }
             throw error
@@ -228,14 +277,14 @@ class RentTapRepository(
     }
   }
 
-  suspend fun ensureInitialWorkspaceSeeded(): Result<Unit> {
+  suspend fun ensureInitialWorkspaceSeeded(): Result<WorkspaceBootstrapResult> {
     var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
     return try {
-      val uid = requireUserId()
-      docPath = "users/$uid"
+      val authUid = requireUserId()
+      docPath = "users/$authUid"
       ensureAuthTokenReady(forceRefresh = false)
-      try {
-        seedWorkspaceForUid(uid)
+      val bootstrap = try {
+        resolveOrSeedWorkspace(authUid)
       } catch (firstErr: Exception) {
         if (firstErr is CancellationException) throw firstErr
         val fsErr = generateSequence<Throwable>(firstErr) { it.cause }
@@ -243,16 +292,16 @@ class RentTapRepository(
           .firstOrNull()
         if ((fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ||
               fsErr?.code == FirebaseFirestoreException.Code.UNAVAILABLE) &&
-            auth.currentUser?.uid == uid
+            auth.currentUser?.uid == authUid
         ) {
           ensureAuthTokenReady(forceRefresh = true)
           delay(400L)
-          seedWorkspaceForUid(uid)
+          resolveOrSeedWorkspace(authUid)
         } else {
           throw firstErr
         }
       }
-      Result.success(Unit)
+      Result.success(bootstrap)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -261,14 +310,77 @@ class RentTapRepository(
     }
   }
 
-  private suspend fun seedWorkspaceForUid(uid: String) {
+  private suspend fun resolveOrSeedWorkspace(authUid: String): WorkspaceBootstrapResult {
     val user = auth.currentUser
-    val profileSnap = userDoc(uid).get().await()
+    val callerEmail = normalizeEmail(user?.email.orEmpty())
+    val ownProfileSnap = userDoc(authUid).get().await()
+    val hasConfiguredOwnBusiness = ownProfileSnap.exists() &&
+      !ownProfileSnap.getString("businessName").isNullOrBlank()
+
+    if (!hasConfiguredOwnBusiness && isValidEmailDocId(callerEmail)) {
+      val dirSnap = try {
+        employeeDirectoryDoc(callerEmail).get().await()
+      } catch (e: FirebaseFirestoreException) {
+        if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) null else throw e
+      }
+      if (dirSnap != null && dirSnap.exists()) {
+        val targetOwnerUid = dirSnap.getString("ownerUid").orEmpty()
+        val isDirActive = dirSnap.getBoolean("active") == true
+        val targetEmployeeId = dirSnap.getString("employeeId").orEmpty()
+        if (targetOwnerUid.isNotBlank() && targetOwnerUid != authUid) {
+          if (!isDirActive) {
+            throw IllegalStateException("Akun karyawan Anda ($callerEmail) sedang dinonaktifkan oleh Pemilik usaha.")
+          }
+          val empCol = userDoc(targetOwnerUid).collection("employees")
+          val empDoc = if (targetEmployeeId.isNotBlank()) {
+            empCol.document(targetEmployeeId).get().await()
+          } else {
+            null
+          }
+          val linkedEmp = empDoc
+            ?.takeIf { it.exists() }
+            ?.toObject(Employee::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            ?: empCol.whereEqualTo("email", callerEmail).get().await().documents.firstOrNull()
+              ?.toObject(Employee::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            ?: throw IllegalStateException("Data karyawan untuk email $callerEmail tidak ditemukan di usaha Pemilik.")
+
+          if (!linkedEmp.active) {
+            throw IllegalStateException("Akun karyawan \"${linkedEmp.name}\" sedang nonaktif. Hubungi Pemilik usaha.")
+          }
+
+          resolvedWorkspaceOwnerUid = targetOwnerUid
+          workspaceOwnedByCurrentUser = false
+          return WorkspaceBootstrapResult(
+            workspaceOwnerUid = targetOwnerUid,
+            isWorkspaceOwner = false,
+            linkedEmployee = linkedEmp
+          )
+        }
+      }
+    }
+
+    resolvedWorkspaceOwnerUid = authUid
+    workspaceOwnedByCurrentUser = true
+    seedWorkspaceForUid(authUid, ownProfileSnap)
+    return WorkspaceBootstrapResult(
+      workspaceOwnerUid = authUid,
+      isWorkspaceOwner = true,
+      linkedEmployee = null
+    )
+  }
+
+  private suspend fun seedWorkspaceForUid(
+    uid: String,
+    existingProfileSnap: DocumentSnapshot? = null
+  ) {
+    val user = auth.currentUser
+    val profileSnap = existingProfileSnap ?: userDoc(uid).get().await()
     if (profileSnap.exists()) {
       if (profileSnap.getBoolean("seededDefaultPackages") != true) {
         seedDefaultPackagesAndMissingProductsIfNeeded(uid)
       }
       ensurePrimaryAdminAccountExists(uid, profileSnap.toObject(BusinessProfile::class.java))
+      syncEmployeeDirectoryForOwner(uid)
       return
     }
 
@@ -525,6 +637,50 @@ class RentTapRepository(
     ).await()
   }
 
+  private suspend fun syncEmployeeDirectoryForOwner(uid: String) {
+    try {
+      val empSnap = userDoc(uid).collection("employees").get().await()
+      empSnap.documents.forEach { doc ->
+        val emp = doc.toObject(Employee::class.java) ?: return@forEach
+        val email = normalizeEmail(emp.email)
+        if (!isValidEmailDocId(email)) return@forEach
+        val dirRef = employeeDirectoryDoc(email)
+        val dirSnap = try {
+          dirRef.get().await()
+        } catch (_: Exception) {
+          null
+        } ?: return@forEach
+
+        val payload = buildEmployeeDirectoryMap(
+          ownerUid = uid,
+          employeeId = doc.id,
+          email = email,
+          name = emp.name,
+          role = emp.role,
+          active = emp.active
+        )
+        if (!dirSnap.exists()) {
+          try {
+            dirRef.set(payload).await()
+          } catch (_: Exception) {
+          }
+        } else if (dirSnap.getString("ownerUid") == uid) {
+          val needsUpdate = dirSnap.getString("employeeId") != doc.id ||
+            dirSnap.getString("name") != payload["name"] ||
+            dirSnap.getString("role") != payload["role"] ||
+            dirSnap.getBoolean("active") != emp.active
+          if (needsUpdate) {
+            try {
+              dirRef.update(payload).await()
+            } catch (_: Exception) {
+            }
+          }
+        }
+      }
+    } catch (_: Exception) {
+    }
+  }
+
   suspend fun validateUniqueContact(
     rawPhone: String,
     rawEmail: String,
@@ -532,7 +688,7 @@ class RentTapRepository(
     excludeEmployeeId: String? = null
   ): Result<Unit> {
     return try {
-      val uid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       val conflict = checkUniqueContact(
         uid = uid,
         rawPhone = rawPhone,
@@ -560,22 +716,24 @@ class RentTapRepository(
     val normEmail = normalizeEmail(rawEmail)
     if (normPhone.isBlank() && normEmail.isBlank()) return null
 
-    // 1. Cek seluruh daftar Admins
-    val adminDocs = userDoc(uid).collection("admins").get().await()
-    adminDocs.documents.forEach { doc ->
-      if (!excludeAdminId.isNullOrBlank() && doc.id == excludeAdminId) return@forEach
-      val admin = doc.toObject(AdminAccount::class.java) ?: return@forEach
-      val adminPhone = normalizePhoneTo08(admin.phone)
-      val adminEmail = normalizeEmail(admin.email)
-      if (normPhone.isNotBlank() && adminPhone == normPhone) {
-        return "No. HP $normPhone sudah terdaftar pada akun Admin (${admin.name.ifBlank { "Pemilik" }})."
-      }
-      if (normEmail.isNotBlank() && adminEmail == normEmail) {
-        return "Email $normEmail sudah terdaftar pada akun Admin (${admin.name.ifBlank { "Pemilik" }})."
+    // 1. Cek seluruh daftar Admins (khusus akun Pemilik)
+    if (isWorkspaceOwner()) {
+      val adminDocs = userDoc(uid).collection("admins").get().await()
+      adminDocs.documents.forEach { doc ->
+        if (!excludeAdminId.isNullOrBlank() && doc.id == excludeAdminId) return@forEach
+        val admin = doc.toObject(AdminAccount::class.java) ?: return@forEach
+        val adminPhone = normalizePhoneTo08(admin.phone)
+        val adminEmail = normalizeEmail(admin.email)
+        if (normPhone.isNotBlank() && adminPhone == normPhone) {
+          return "No. HP $normPhone sudah terdaftar pada akun Admin (${admin.name.ifBlank { "Pemilik" }})."
+        }
+        if (normEmail.isNotBlank() && adminEmail == normEmail) {
+          return "Email $normEmail sudah terdaftar pada akun Admin (${admin.name.ifBlank { "Pemilik" }})."
+        }
       }
     }
 
-    // 2. Cek seluruh Karyawan
+    // 2. Cek seluruh Karyawan di usaha aktif
     val empSnap = userDoc(uid).collection("employees").get().await()
     for (doc in empSnap.documents) {
       if (!excludeEmployeeId.isNullOrBlank() && doc.id == excludeEmployeeId) {
@@ -589,6 +747,22 @@ class RentTapRepository(
       }
       if (normEmail.isNotBlank() && empEmail == normEmail) {
         return "Email $normEmail sudah dipakai oleh karyawan ${emp.name}."
+      }
+    }
+
+    // 3. Cek apakah email karyawan sudah dipakai di usaha lain via employeeDirectory
+    if (isWorkspaceOwner() && excludeAdminId == null && normEmail.isNotBlank()) {
+      if (!isValidEmailDocId(normEmail)) {
+        return "Format email $normEmail tidak valid."
+      }
+      val dirTakenElsewhere = try {
+        val dirSnap = employeeDirectoryDoc(normEmail).get().await()
+        dirSnap.exists() && dirSnap.getString("ownerUid") != uid
+      } catch (_: Exception) {
+        false
+      }
+      if (dirTakenElsewhere) {
+        return "Email $normEmail sudah terdaftar di usaha lain."
       }
     }
     return null
@@ -608,6 +782,9 @@ class RentTapRepository(
   ): Result<AdminAccount> {
     var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/admins"
     return try {
+      if (!isWorkspaceOwner()) {
+        return Result.failure(IllegalStateException("Hanya akun Pemilik usaha yang dapat mengubah akun Admin."))
+      }
       val uid = requireUserId()
       val targetId = adminIdToUpdate?.takeIf { it.isNotBlank() } ?: "primary_admin"
       val ref = userDoc(uid).collection("admins").document(targetId)
@@ -699,7 +876,7 @@ class RentTapRepository(
       }
       if (businessPhone != null) {
         wsUpdate["phone"] = businessPhone.trim().take(30)
-      } else if (cleanPhone.isNotBlank()) {
+      } else if (businessName.isNotBlank() && cleanPhone.isNotBlank()) {
         wsUpdate["phone"] = cleanPhone
       }
       userDoc(uid).set(wsUpdate, com.google.firebase.firestore.SetOptions.merge()).await()
@@ -733,7 +910,8 @@ class RentTapRepository(
     password: String
   ): Result<ActiveOperatorSession> {
     return try {
-      val uid = requireUserId()
+      val authUid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       val rawId = identifier.trim()
       if (rawId.isBlank() || password.isBlank()) {
         return Result.failure(IllegalArgumentException("Email / No. HP dan password wajib diisi."))
@@ -743,28 +921,30 @@ class RentTapRepository(
       val normPhone = if (!isEmail) normalizePhoneTo08(rawId) else ""
       val pwHash = hashPasswordSha256(password)
 
-      // Langkah 1: Deteksi Admin
-      val adminSnap = userDoc(uid).collection("admins").get().await()
-      for (doc in adminSnap.documents) {
-        val admin = doc.toObject(AdminAccount::class.java) ?: continue
-        val matchesContact = if (isEmail) {
-          normalizeEmail(admin.email) == normEmail
-        } else {
-          normPhone.isNotBlank() && normalizePhoneTo08(admin.phone) == normPhone
-        }
-        if (matchesContact && admin.passwordHash.isNotBlank() && admin.passwordHash == pwHash) {
-          return Result.success(
-            ActiveOperatorSession(
-              isAdmin = true,
-              displayName = admin.name.ifBlank { "Admin / Pemilik" },
-              email = admin.email,
-              phone = admin.phone,
-              roleLabel = "Admin",
-              workspaceId = PRIMARY_WORKSPACE_ID,
-              employeeId = "",
-              permissions = emptySet()
+      // Langkah 1: Deteksi Admin (khusus perangkat/sesi Google Pemilik)
+      if (authUid == uid && isWorkspaceOwner()) {
+        val adminSnap = userDoc(uid).collection("admins").get().await()
+        for (doc in adminSnap.documents) {
+          val admin = doc.toObject(AdminAccount::class.java) ?: continue
+          val matchesContact = if (isEmail) {
+            normalizeEmail(admin.email) == normEmail
+          } else {
+            normPhone.isNotBlank() && normalizePhoneTo08(admin.phone) == normPhone
+          }
+          if (matchesContact && admin.passwordHash.isNotBlank() && admin.passwordHash == pwHash) {
+            return Result.success(
+              ActiveOperatorSession(
+                isAdmin = true,
+                displayName = admin.name.ifBlank { "Admin / Pemilik" },
+                email = admin.email,
+                phone = admin.phone,
+                roleLabel = "Admin",
+                workspaceId = PRIMARY_WORKSPACE_ID,
+                employeeId = "",
+                permissions = emptySet()
+              )
             )
-          )
+          }
         }
       }
 
@@ -798,9 +978,12 @@ class RentTapRepository(
         }
       }
 
-      Result.failure(
-        IllegalArgumentException("Email / No. HP atau password tidak cocok dengan akun Admin maupun Karyawan.")
-      )
+      val errMsg = if (isWorkspaceOwner()) {
+        "Email / No. HP atau password tidak cocok dengan akun Admin maupun Karyawan."
+      } else {
+        "No. HP / Email atau password tidak cocok dengan akun Karyawan yang terdaftar."
+      }
+      Result.failure(IllegalArgumentException(errMsg))
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -810,11 +993,15 @@ class RentTapRepository(
 
   suspend fun updateBusinessProfile(fields: Map<String, Any>): Result<Unit> {
     val wsId = _activeWorkspaceId.value
-    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+    var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}"
     return try {
-      val uid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       docPath = workspacePath(uid, wsId)
       val payload = fields.toMutableMap().apply {
+        if (!isWorkspaceOwner()) {
+          remove("ownerAdminId")
+          remove("ownerEmail")
+        }
         this["updatedAt"] = FieldValue.serverTimestamp()
       }
       workspaceRoot(uid, wsId).update(payload).await()
@@ -832,9 +1019,9 @@ class RentTapRepository(
     val cleanName = name.trim().take(80)
     require(cleanName.isNotBlank()) { "Nama kategori wajib diisi." }
     val wsId = _activeWorkspaceId.value
-    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/categories"
+    var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/categories"
     return try {
-      val uid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       val col = workspaceRoot(uid, wsId).collection("categories")
       if (id.isNullOrBlank()) {
         val ref = col.document()
@@ -869,9 +1056,9 @@ class RentTapRepository(
     val cleanName = product.name.trim().take(120)
     require(cleanName.isNotBlank()) { "Nama produk wajib diisi." }
     val wsId = _activeWorkspaceId.value
-    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/products"
+    var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/products"
     return try {
-      val uid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       val col = workspaceRoot(uid, wsId).collection("products")
       val baseFields = mapOf(
         "name" to cleanName,
@@ -922,9 +1109,9 @@ class RentTapRepository(
     val cleanName = pkg.name.trim().take(120)
     require(cleanName.isNotBlank()) { "Nama paket wajib diisi." }
     val wsId = _activeWorkspaceId.value
-    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/packages"
+    var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/packages"
     return try {
-      val uid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       val col = workspaceRoot(uid, wsId).collection("packages")
       val baseFields = mapOf(
         "name" to cleanName,
@@ -965,9 +1152,9 @@ class RentTapRepository(
     require(cleanName.isNotBlank()) { "Nama pelanggan wajib diisi." }
     require(cleanPhone.isNotBlank()) { "Nomor handphone wajib diisi." }
     val wsId = _activeWorkspaceId.value
-    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/customers"
+    var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/customers"
     return try {
-      val uid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       val root = workspaceRoot(uid, wsId)
       val col = root.collection("customers")
       val existingDocs = col.get().await().documents
@@ -1047,11 +1234,15 @@ class RentTapRepository(
     val cleanName = employee.name.trim().take(100)
     val cleanPhone = normalizePhoneTo08(employee.phone).take(30)
     val cleanEmail = normalizeEmail(employee.email).take(150)
+    val cleanRole = employee.role.ifBlank { "Kasir" }.take(50)
     require(cleanName.isNotBlank()) { "Nama karyawan wajib diisi." }
     require(cleanPhone.isNotBlank()) { "Nomor handphone wajib diisi." }
     val wsId = _activeWorkspaceId.value
-    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/employees"
+    var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/employees"
     return try {
+      if (!isWorkspaceOwner()) {
+        return Result.failure(IllegalStateException("Hanya akun Pemilik usaha yang dapat mengelola data karyawan."))
+      }
       val uid = requireUserId()
       val conflict = checkUniqueContact(
         uid = uid,
@@ -1064,26 +1255,71 @@ class RentTapRepository(
       }
 
       val col = workspaceRoot(uid, wsId).collection("employees")
+      val previousEmail = if (employee.id.isNotBlank()) {
+        normalizeEmail(col.document(employee.id).get().await().getString("email").orEmpty())
+      } else {
+        ""
+      }
+
+      val ref = if (employee.id.isBlank()) col.document() else col.document(employee.id)
+      val empId = ref.id
+      docPath = ref.path
       val baseFields = mapOf(
         "workspaceId" to wsId,
         "name" to cleanName,
         "phone" to cleanPhone,
         "email" to cleanEmail,
-        "role" to employee.role.ifBlank { "Kasir" }.take(50),
+        "role" to cleanRole,
         "permissions" to employee.permissions.take(100),
         "accessCodeHash" to employee.accessCodeHash.take(128),
         "active" to employee.active,
         "updatedAt" to FieldValue.serverTimestamp()
       )
+
+      val batch = db.batch()
       if (employee.id.isBlank()) {
-        val ref = col.document()
-        docPath = ref.path
-        ref.set(baseFields + mapOf("userId" to uid, "createdAt" to FieldValue.serverTimestamp())).await()
+        batch.set(ref, baseFields + mapOf("userId" to uid, "createdAt" to FieldValue.serverTimestamp()))
       } else {
-        val ref = col.document(employee.id)
-        docPath = ref.path
-        ref.update(baseFields).await()
+        batch.update(ref, baseFields)
       }
+
+      if (previousEmail.isNotBlank() && previousEmail != cleanEmail && isValidEmailDocId(previousEmail)) {
+        val oldDirRef = employeeDirectoryDoc(previousEmail)
+        val oldDirSnap = try {
+          oldDirRef.get().await()
+        } catch (_: Exception) {
+          null
+        }
+        if (oldDirSnap?.exists() == true && oldDirSnap.getString("ownerUid") == uid) {
+          batch.delete(oldDirRef)
+        }
+      }
+
+      if (cleanEmail.isNotBlank()) {
+        val dirRef = employeeDirectoryDoc(cleanEmail)
+        val dirPayload = buildEmployeeDirectoryMap(
+          ownerUid = uid,
+          employeeId = empId,
+          email = cleanEmail,
+          name = cleanName,
+          role = cleanRole,
+          active = employee.active
+        )
+        val dirSnap = try {
+          dirRef.get().await()
+        } catch (_: Exception) {
+          null
+        }
+        if (dirSnap == null || !dirSnap.exists()) {
+          batch.set(dirRef, dirPayload)
+        } else if (dirSnap.getString("ownerUid") == uid) {
+          batch.update(dirRef, dirPayload)
+        } else {
+          return Result.failure(IllegalArgumentException("Email $cleanEmail sudah terdaftar di usaha lain."))
+        }
+      }
+
+      batch.commit().await()
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
@@ -1093,8 +1329,40 @@ class RentTapRepository(
     }
   }
 
-  suspend fun deleteEmployee(id: String): Result<Unit> =
-    deleteSubdocument("employees", id)
+  suspend fun deleteEmployee(id: String): Result<Unit> {
+    var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/employees/$id"
+    return try {
+      if (!isWorkspaceOwner()) {
+        return Result.failure(IllegalStateException("Hanya akun Pemilik usaha yang dapat menghapus karyawan."))
+      }
+      val uid = requireUserId()
+      require(id.isNotBlank()) { "ID dokumen tidak valid." }
+      val empRef = workspaceRoot(uid, _activeWorkspaceId.value).collection("employees").document(id)
+      docPath = empRef.path
+      val empSnap = empRef.get().await()
+      val oldEmail = normalizeEmail(empSnap.getString("email").orEmpty())
+      val batch = db.batch()
+      batch.delete(empRef)
+      if (isValidEmailDocId(oldEmail)) {
+        val dirRef = employeeDirectoryDoc(oldEmail)
+        val dirSnap = try {
+          dirRef.get().await()
+        } catch (_: Exception) {
+          null
+        }
+        if (dirSnap?.exists() == true && dirSnap.getString("ownerUid") == uid) {
+          batch.delete(dirRef)
+        }
+      }
+      batch.commit().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, docPath)
+      Result.failure(e)
+    }
+  }
 
   // --- PROMOS ---
   suspend fun savePromo(promo: Promo): Result<Unit> {
@@ -1102,9 +1370,9 @@ class RentTapRepository(
     val cleanName = promo.name.trim().take(100)
     require(cleanCode.isNotBlank() && cleanName.isNotBlank()) { "Kode dan nama promo wajib diisi." }
     val wsId = _activeWorkspaceId.value
-    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/promos"
+    var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/promos"
     return try {
-      val uid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       val col = workspaceRoot(uid, wsId).collection("promos")
       val baseFields = mapOf(
         "code" to cleanCode,
@@ -1149,9 +1417,9 @@ class RentTapRepository(
     val cleanName = cashbook.name.trim().take(80)
     require(cleanName.isNotBlank()) { "Nama buku kas wajib diisi." }
     val wsId = _activeWorkspaceId.value
-    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/cashbooks"
+    var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/cashbooks"
     return try {
-      val uid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       val col = workspaceRoot(uid, wsId).collection("cashbooks")
       val baseFields = mapOf(
         "name" to cleanName,
@@ -1184,9 +1452,9 @@ class RentTapRepository(
     val cleanTitle = entry.title.trim().take(120)
     require(cleanTitle.isNotBlank()) { "Judul catatan kas wajib diisi." }
     val wsId = _activeWorkspaceId.value
-    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/cashEntries"
+    var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/cashEntries"
     return try {
-      val uid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       val col = workspaceRoot(uid, wsId).collection("cashEntries")
       val baseFields = mapOf(
         "cashbookId" to entry.cashbookId.take(128),
@@ -1379,9 +1647,9 @@ class RentTapRepository(
 
   suspend fun saveTransaction(trx: RentalTransaction, pointsAwarded: Long = 0L): Result<String> {
     val wsId = _activeWorkspaceId.value
-    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/transactions"
+    var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/transactions"
     return try {
-      val uid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       val root = workspaceRoot(uid, wsId)
       val col = root.collection("transactions")
       val shouldDeductNow = trx.transactionStatus != "Dibatalkan"
@@ -1494,9 +1762,9 @@ class RentTapRepository(
   @Suppress("UNCHECKED_CAST")
   suspend fun updateTransactionFields(id: String, fields: Map<String, Any>): Result<Unit> {
     val wsId = _activeWorkspaceId.value
-    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/transactions/$id"
+    var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/transactions/$id"
     return try {
-      val uid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       require(id.isNotBlank()) { "ID transaksi tidak valid." }
       val root = workspaceRoot(uid, wsId)
       val ref = root.collection("transactions").document(id)
@@ -1573,9 +1841,9 @@ class RentTapRepository(
 
   suspend fun deleteTransaction(id: String): Result<Unit> {
     val wsId = _activeWorkspaceId.value
-    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/transactions/$id"
+    var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/transactions/$id"
     return try {
-      val uid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       require(id.isNotBlank()) { "ID dokumen tidak valid." }
       val ref = workspaceRoot(uid, wsId).collection("transactions").document(id)
       docPath = ref.path
@@ -1620,9 +1888,9 @@ class RentTapRepository(
 
   private suspend fun deleteSubdocument(collectionName: String, id: String): Result<Unit> {
     val wsId = _activeWorkspaceId.value
-    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/$collectionName/$id"
+    var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/$collectionName/$id"
     return try {
-      val uid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       require(id.isNotBlank()) { "ID dokumen tidak valid." }
       val ref = workspaceRoot(uid, wsId).collection(collectionName).document(id)
       docPath = ref.path
@@ -1638,9 +1906,9 @@ class RentTapRepository(
 
   suspend fun syncBackupSnapshotTimestamp(): Result<Unit> {
     val wsId = _activeWorkspaceId.value
-    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+    var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}"
     return try {
-      val uid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       val root = workspaceRoot(uid, wsId)
       docPath = root.path
       root.set(
@@ -1661,9 +1929,9 @@ class RentTapRepository(
 
   suspend fun restoreWorkspaceBackup(state: com.example.ui.state.RentTapWorkspaceState): Result<Unit> {
     val wsId = _activeWorkspaceId.value
-    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+    var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}"
     return try {
-      val uid = requireUserId()
+      val uid = requireWorkspaceOwnerUid()
       val root = workspaceRoot(uid, wsId)
       docPath = root.path
 
@@ -1680,6 +1948,10 @@ class RentTapRepository(
       val ops = mutableListOf<Pair<DocumentReference, Map<String, Any>>>()
       val profileMap = state.profile.toCreateMap(uid).toMutableMap().apply {
         remove("createdAt")
+        if (!isWorkspaceOwner()) {
+          remove("ownerAdminId")
+          remove("ownerEmail")
+        }
         put("seededDemoData", true)
         put("seededDefaultPackages", true)
         put("updatedAt", FieldValue.serverTimestamp())
@@ -1758,22 +2030,24 @@ class RentTapRepository(
         )
       }
 
-      state.employees.forEach { emp ->
-        ops.add(
-          docRefFor("employees", emp.id) to mapOf(
-            "userId" to uid,
-            "workspaceId" to wsId,
-            "name" to emp.name.take(100),
-            "phone" to normalizePhoneTo08(emp.phone).take(30),
-            "email" to normalizeEmail(emp.email).take(150),
-            "role" to emp.role.ifBlank { "Kasir" }.take(50),
-            "permissions" to emp.permissions.distinct().take(120),
-            "accessCodeHash" to emp.accessCodeHash.take(128),
-            "active" to emp.active,
-            "approved" to emp.approved,
-            "updatedAt" to FieldValue.serverTimestamp()
+      if (isWorkspaceOwner()) {
+        state.employees.forEach { emp ->
+          ops.add(
+            docRefFor("employees", emp.id) to mapOf(
+              "userId" to uid,
+              "workspaceId" to wsId,
+              "name" to emp.name.take(100),
+              "phone" to normalizePhoneTo08(emp.phone).take(30),
+              "email" to normalizeEmail(emp.email).take(150),
+              "role" to emp.role.ifBlank { "Kasir" }.take(50),
+              "permissions" to emp.permissions.distinct().take(120),
+              "accessCodeHash" to emp.accessCodeHash.take(128),
+              "active" to emp.active,
+              "approved" to emp.approved,
+              "updatedAt" to FieldValue.serverTimestamp()
+            )
           )
-        )
+        }
       }
 
       state.promos.forEach { pr ->
@@ -1877,6 +2151,10 @@ class RentTapRepository(
           batch.set(ref, map, com.google.firebase.firestore.SetOptions.merge())
         }
         batch.commit().await()
+      }
+
+      if (isWorkspaceOwner()) {
+        syncEmployeeDirectoryForOwner(uid)
       }
 
       Result.success(Unit)

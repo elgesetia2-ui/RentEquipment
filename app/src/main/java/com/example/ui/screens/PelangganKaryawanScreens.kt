@@ -1124,9 +1124,9 @@ fun KaryawanScreen(
   onBack: () -> Unit
 ) {
   val operator = workspace.activeOperator
-  val canAdd = operator.hasPermission("emp_add")
-  val canEdit = operator.hasPermission("emp_edit")
-  val canDelete = operator.hasPermission("emp_delete")
+  val canAdd = workspace.isWorkspaceOwner && operator.hasPermission("emp_add")
+  val canEdit = workspace.isWorkspaceOwner && operator.hasPermission("emp_edit")
+  val canDelete = workspace.isWorkspaceOwner && operator.hasPermission("emp_delete")
   var editingEmployee by remember { mutableStateOf<Employee?>(null) }
   var showAddSheet by remember { mutableStateOf(false) }
   var showPermissionsStep by remember { mutableStateOf(false) }
@@ -1225,6 +1225,23 @@ fun KaryawanScreen(
       .background(SurfaceWhite)
   ) {
     RentTapTopBar(title = "Karyawan", onBack = onBack)
+
+    if (!workspace.isWorkspaceOwner) {
+      Surface(
+        color = BurgundyLight.copy(alpha = 0.45f),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 16.dp, vertical = 10.dp)
+      ) {
+        Text(
+          text = "Penambahan, perubahan, dan penghapusan akun karyawan hanya dapat dilakukan dari akun Pemilik usaha.",
+          style = MaterialTheme.typography.bodySmall,
+          color = BurgundyPrimary,
+          modifier = Modifier.padding(12.dp)
+        )
+      }
+    }
 
     if (workspace.employees.isEmpty()) {
       Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -1397,20 +1414,26 @@ fun KaryawanScreen(
         }
 
         Column {
-          RentTapFieldLabel("Email Login (Opsional, Unik)")
+          RentTapFieldLabel("Email Google Karyawan (Opsional, Unik)")
           RentTapTextField(
             value = draftEmail,
             onValueChange = {
               draftEmail = it
               draftContactError = null
             },
-            placeholder = "karyawan@usaha.com",
+            placeholder = "karyawan@gmail.com",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+          )
+          Spacer(Modifier.height(4.dp))
+          Text(
+            text = "Jika diisi dengan Gmail karyawan, karyawan dapat login di HP masing-masing lewat tombol Masuk dengan Google.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary
           )
         }
 
         Column {
-          RentTapFieldLabel("Password")
+          RentTapFieldLabel("Password (Ganti Karyawan)")
           RentTapTextField(
             value = draftPassword,
             onValueChange = {

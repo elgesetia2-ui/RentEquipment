@@ -144,6 +144,21 @@
       },
       "required": ["userId", "name", "phone", "role", "active", "createdAt", "updatedAt"]
     },
+    "EmployeeDirectoryEntry": {
+      "title": "EmployeeDirectoryEntry",
+      "description": "Email-to-workspace directory entry written by the business owner to enable multi-device Google Sign-In for registered employees.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "employeeId": { "type": "string" },
+        "email": { "type": "string" },
+        "name": { "type": "string" },
+        "role": { "type": "string" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "employeeId", "email", "name", "role", "active", "updatedAt"]
+    },
     "Promo": {
       "title": "Promo",
       "description": "Promotional discount code or rule.",
@@ -280,6 +295,10 @@
     "/users/{userId}/transactions/{transactionId}": {
       "schema": { "$ref": "#/entities/RentalTransaction" },
       "description": "POS rental and sales transactions owned by the user."
+    },
+    "/employeeDirectory/{email}": {
+      "schema": { "$ref": "#/entities/EmployeeDirectoryEntry" },
+      "description": "Verified employee Google email directory linking employees to their employer's workspace."
     }
   }
 }

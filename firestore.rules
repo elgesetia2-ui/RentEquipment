@@ -22,8 +22,44 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function callerEmail() {
+      return isSignedIn() &&
+        ('email' in request.auth.token) &&
+        request.auth.token.email is string &&
+        ('email_verified' in request.auth.token) &&
+        request.auth.token.email_verified == true
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    function isActiveEmployeeOf(userId) {
+      let email = callerEmail();
+      return email != '' &&
+        exists(/databases/$(database)/documents/employeeDirectory/$(email)) &&
+        get(/databases/$(database)/documents/employeeDirectory/$(email)).data.ownerUid == userId &&
+        get(/databases/$(database)/documents/employeeDirectory/$(email)).data.active == true;
+    }
+
+    function hasWorkspaceAccess(userId) {
+      return isOwner(userId) || isActiveEmployeeOf(userId);
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailDocId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 150 && id.matches('^[^/]+@[^/]+$');
+    }
+
+    function isValidEmployeeDirectory(data, email) {
+      return data.keys().hasOnly(['ownerUid', 'employeeId', 'email', 'name', 'role', 'active', 'updatedAt']) &&
+        data.ownerUid is string && isValidId(data.ownerUid) &&
+        data.employeeId is string && isValidId(data.employeeId) &&
+        data.email is string && data.email == email &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.role is string && data.role.size() >= 1 && data.role.size() <= 50 &&
+        data.active is bool;
     }
 
     function isValidRentUnit(unit) {
@@ -222,8 +258,27 @@ service cloud.firestore {
         (!('notes' in data) || (data.notes is string && data.notes.size() <= 500));
     }
 
+    match /employeeDirectory/{email} {
+      allow get: if isSignedIn() && isValidEmailDocId(email);
+      allow list: if false;
+
+      allow create: if isValidEmailDocId(email) &&
+                       isOwner(incoming().ownerUid) &&
+                       isValidEmployeeDirectory(incoming(), email) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isValidEmailDocId(email) &&
+                       isOwner(existing().ownerUid) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       isValidEmployeeDirectory(incoming(), email) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow delete: if isValidEmailDocId(email) &&
+                       isOwner(existing().ownerUid);
+    }
+
     match /users/{userId} {
-      allow get: if isOwner(userId) && isValidId(userId);
+      allow get: if hasWorkspaceAccess(userId) && isValidId(userId);
       allow list: if false;
 
       allow create: if isOwner(userId) &&
@@ -232,12 +287,13 @@ service cloud.firestore {
                        (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) &&
                        isValidTimestamp(incoming().updatedAt);
 
-      allow update: if isOwner(userId) &&
+      allow update: if hasWorkspaceAccess(userId) &&
                        isValidId(userId) &&
                        isValidBusinessProfile(incoming(), userId) &&
                        hasImmutableCreatedAt() &&
                        isValidTimestamp(incoming().updatedAt) &&
-                       !incoming().diff(existing()).affectedKeys().hasAny(['userId', 'createdAt']);
+                       !incoming().diff(existing()).affectedKeys().hasAny(['userId', 'createdAt']) &&
+                       (isOwner(userId) || !incoming().diff(existing()).affectedKeys().hasAny(['ownerAdminId', 'ownerEmail']));
 
       allow delete: if false;
 
@@ -249,66 +305,67 @@ service cloud.firestore {
       }
 
       match /categories/{categoryId} {
-        allow list: if isOwner(userId);
-        allow get, delete: if isOwner(userId) && isValidId(categoryId);
-        allow create: if isOwner(userId) && isValidId(categoryId) && isValidCategory(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
-        allow update: if isOwner(userId) && isValidId(categoryId) && isValidCategory(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
+        allow list: if hasWorkspaceAccess(userId);
+        allow get, delete: if hasWorkspaceAccess(userId) && isValidId(categoryId);
+        allow create: if hasWorkspaceAccess(userId) && isValidId(categoryId) && isValidCategory(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
+        allow update: if hasWorkspaceAccess(userId) && isValidId(categoryId) && isValidCategory(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
       }
 
       match /products/{productId} {
-        allow list: if isOwner(userId);
-        allow get, delete: if isOwner(userId) && isValidId(productId);
-        allow create: if isOwner(userId) && isValidId(productId) && isValidProduct(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
-        allow update: if isOwner(userId) && isValidId(productId) && isValidProduct(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
+        allow list: if hasWorkspaceAccess(userId);
+        allow get, delete: if hasWorkspaceAccess(userId) && isValidId(productId);
+        allow create: if hasWorkspaceAccess(userId) && isValidId(productId) && isValidProduct(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
+        allow update: if hasWorkspaceAccess(userId) && isValidId(productId) && isValidProduct(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
       }
 
       match /packages/{packageId} {
-        allow list: if isOwner(userId);
-        allow get, delete: if isOwner(userId) && isValidId(packageId);
-        allow create: if isOwner(userId) && isValidId(packageId) && isValidPackage(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
-        allow update: if isOwner(userId) && isValidId(packageId) && isValidPackage(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
+        allow list: if hasWorkspaceAccess(userId);
+        allow get, delete: if hasWorkspaceAccess(userId) && isValidId(packageId);
+        allow create: if hasWorkspaceAccess(userId) && isValidId(packageId) && isValidPackage(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
+        allow update: if hasWorkspaceAccess(userId) && isValidId(packageId) && isValidPackage(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
       }
 
       match /customers/{customerId} {
-        allow list: if isOwner(userId);
-        allow get, delete: if isOwner(userId) && isValidId(customerId);
-        allow create: if isOwner(userId) && isValidId(customerId) && isValidCustomer(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
-        allow update: if isOwner(userId) && isValidId(customerId) && isValidCustomer(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
+        allow list: if hasWorkspaceAccess(userId);
+        allow get, delete: if hasWorkspaceAccess(userId) && isValidId(customerId);
+        allow create: if hasWorkspaceAccess(userId) && isValidId(customerId) && isValidCustomer(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
+        allow update: if hasWorkspaceAccess(userId) && isValidId(customerId) && isValidCustomer(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
       }
 
       match /employees/{employeeId} {
-        allow list: if isOwner(userId);
-        allow get, delete: if isOwner(userId) && isValidId(employeeId);
+        allow list: if hasWorkspaceAccess(userId);
+        allow get: if hasWorkspaceAccess(userId) && isValidId(employeeId);
+        allow delete: if isOwner(userId) && isValidId(employeeId);
         allow create: if isOwner(userId) && isValidId(employeeId) && isValidEmployee(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
         allow update: if isOwner(userId) && isValidId(employeeId) && isValidEmployee(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
       }
 
       match /promos/{promoId} {
-        allow list: if isOwner(userId);
-        allow get, delete: if isOwner(userId) && isValidId(promoId);
-        allow create: if isOwner(userId) && isValidId(promoId) && isValidPromo(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
-        allow update: if isOwner(userId) && isValidId(promoId) && isValidPromo(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
+        allow list: if hasWorkspaceAccess(userId);
+        allow get, delete: if hasWorkspaceAccess(userId) && isValidId(promoId);
+        allow create: if hasWorkspaceAccess(userId) && isValidId(promoId) && isValidPromo(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
+        allow update: if hasWorkspaceAccess(userId) && isValidId(promoId) && isValidPromo(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
       }
 
       match /cashbooks/{cashbookId} {
-        allow list: if isOwner(userId);
-        allow get, delete: if isOwner(userId) && isValidId(cashbookId);
-        allow create: if isOwner(userId) && isValidId(cashbookId) && isValidCashbook(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
-        allow update: if isOwner(userId) && isValidId(cashbookId) && isValidCashbook(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
+        allow list: if hasWorkspaceAccess(userId);
+        allow get, delete: if hasWorkspaceAccess(userId) && isValidId(cashbookId);
+        allow create: if hasWorkspaceAccess(userId) && isValidId(cashbookId) && isValidCashbook(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
+        allow update: if hasWorkspaceAccess(userId) && isValidId(cashbookId) && isValidCashbook(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
       }
 
       match /cashEntries/{entryId} {
-        allow list: if isOwner(userId);
-        allow get, delete: if isOwner(userId) && isValidId(entryId);
-        allow create: if isOwner(userId) && isValidId(entryId) && isValidCashEntry(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
-        allow update: if isOwner(userId) && isValidId(entryId) && isValidCashEntry(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
+        allow list: if hasWorkspaceAccess(userId);
+        allow get, delete: if hasWorkspaceAccess(userId) && isValidId(entryId);
+        allow create: if hasWorkspaceAccess(userId) && isValidId(entryId) && isValidCashEntry(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
+        allow update: if hasWorkspaceAccess(userId) && isValidId(entryId) && isValidCashEntry(incoming(), userId) && hasImmutableCreatedAt() && isValidTimestamp(incoming().updatedAt) && !incoming().diff(existing()).affectedKeys().hasAny(['userId']);
       }
 
       match /transactions/{transactionId} {
-        allow list: if isOwner(userId);
-        allow get, delete: if isOwner(userId) && isValidId(transactionId);
-        allow create: if isOwner(userId) && isValidId(transactionId) && isValidTransaction(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
-        allow update: if isOwner(userId) &&
+        allow list: if hasWorkspaceAccess(userId);
+        allow get, delete: if hasWorkspaceAccess(userId) && isValidId(transactionId);
+        allow create: if hasWorkspaceAccess(userId) && isValidId(transactionId) && isValidTransaction(incoming(), userId) && (!('createdAt' in incoming()) || isValidTimestamp(incoming().createdAt)) && isValidTimestamp(incoming().updatedAt);
+        allow update: if hasWorkspaceAccess(userId) &&
                          isValidId(transactionId) &&
                          isValidTransaction(incoming(), userId) &&
                          hasImmutableCreatedAt() &&

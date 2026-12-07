@@ -312,7 +312,7 @@ fun AkunScreen(
               }
             }
 
-            if (operator.isAdmin) {
+            if (operator.isAdmin && workspace.isWorkspaceOwner) {
               RentTapOutlinedButton(
                 text = "Akun Admin",
                 onClick = { showEditAdminDialog = true },
