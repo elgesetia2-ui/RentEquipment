@@ -887,7 +887,7 @@ class RentTapRepository(
         "useStock" to product.useStock,
         "stock" to product.stock.coerceIn(0L, 1_000_000L),
         "available" to product.available,
-        "imageKey" to product.imageKey.take(600),
+        "imageKey" to product.imageKey.take(150_000),
         "packagePrices" to product.packagePrices.take(20).map { it.toMap() },
         "updatedAt" to FieldValue.serverTimestamp()
       )
@@ -1402,7 +1402,7 @@ class RentTapRepository(
         "paidAmount" to trx.paidAmount.coerceIn(0L, 10_000_000_000L),
         "cashbookId" to trx.cashbookId.take(128),
         "cashbookName" to trx.cashbookName.take(80),
-        "collateralUri" to trx.collateralUri.take(600),
+        "collateralUri" to trx.collateralUri.take(150_000),
         "collateralName" to trx.collateralName.take(120),
         "notes" to trx.notes.take(500),
         "promoCode" to trx.promoCode.take(40),
@@ -1714,7 +1714,7 @@ class RentTapRepository(
             "useStock" to p.useStock,
             "stock" to p.stock.coerceAtLeast(0L),
             "available" to p.available,
-            "imageKey" to p.imageKey.take(600),
+            "imageKey" to p.imageKey.take(150_000),
             "packagePrices" to p.packagePrices.map { it.toMap() },
             "updatedAt" to FieldValue.serverTimestamp()
           )
@@ -1848,7 +1848,7 @@ class RentTapRepository(
             "paidAmount" to trx.paidAmount.coerceAtLeast(0L),
             "cashbookId" to trx.cashbookId.take(128),
             "cashbookName" to trx.cashbookName.take(100),
-            "collateralUri" to trx.collateralUri.take(600),
+            "collateralUri" to trx.collateralUri.take(150_000),
             "collateralName" to trx.collateralName.take(100),
             "notes" to trx.notes.take(400),
             "promoCode" to trx.promoCode.take(40),

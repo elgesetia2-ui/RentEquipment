@@ -57,6 +57,11 @@ service cloud.firestore {
         (!('pointsPerRupiah' in data) || (data.pointsPerRupiah is int && data.pointsPerRupiah >= 0)) &&
         (!('pointsMinRedeem' in data) || (data.pointsMinRedeem is int && data.pointsMinRedeem >= 0)) &&
         (!('pointsValidityDays' in data) || (data.pointsValidityDays is int && data.pointsValidityDays >= 0)) &&
+        (!('qrisUri' in data) || (data.qrisUri is string && data.qrisUri.size() <= 150000)) &&
+        (!('businessLogoUri' in data) || (data.businessLogoUri is string && data.businessLogoUri.size() <= 150000)) &&
+        (!('receiptBannerUri' in data) || (data.receiptBannerUri is string && data.receiptBannerUri.size() <= 150000)) &&
+        (!('invoiceLogoUri' in data) || (data.invoiceLogoUri is string && data.invoiceLogoUri.size() <= 150000)) &&
+        (!('invoiceSignatureUri' in data) || (data.invoiceSignatureUri is string && data.invoiceSignatureUri.size() <= 150000)) &&
         data.keys().hasOnly([
           'userId', 'ownerAdminId', 'ownerEmail', 'ownerName', 'businessName',
           'businessCategory', 'phone', 'city', 'address', 'defaultRentalUnit',
