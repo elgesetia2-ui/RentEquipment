@@ -408,6 +408,7 @@ object BackupLocalManager {
               put("customerId", t.customerId)
               put("customerName", t.customerName)
               put("customerPhone", t.customerPhone)
+              put("cashierName", t.cashierName)
               put("deliveryEnabled", t.deliveryEnabled)
               put("paymentStatus", t.paymentStatus)
               put("transactionStatus", t.transactionStatus)
@@ -875,6 +876,7 @@ object BackupLocalManager {
             customerId = o.optString("customerId"),
             customerName = o.optString("customerName"),
             customerPhone = o.optString("customerPhone"),
+            cashierName = o.optString("cashierName"),
             deliveryEnabled = o.optBoolean("deliveryEnabled", false),
             paymentStatus = safePaymentStatus(o.optString("paymentStatus", "Terhutang")),
             transactionStatus = safeTransactionStatus(o.optString("transactionStatus", "Aktif")),

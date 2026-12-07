@@ -228,6 +228,7 @@
         "customerId": { "type": "string" },
         "customerName": { "type": "string" },
         "customerPhone": { "type": "string" },
+        "cashierName": { "type": "string" },
         "deliveryEnabled": { "type": "boolean" },
         "paymentStatus": { "type": "string", "enum": ["Terhutang", "Sebagian", "Lunas"] },
         "transactionStatus": { "type": "string", "enum": ["Booking", "Aktif", "Selesai", "Dibatalkan"] },

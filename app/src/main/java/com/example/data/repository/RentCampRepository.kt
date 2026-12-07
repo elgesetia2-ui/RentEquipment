@@ -1699,6 +1699,7 @@ class RentTapRepository(
           mutableFields + mapOf(
             "userId" to uid,
             "receiptNumber" to trx.receiptNumber.ifBlank { "TRX/00001" }.take(60),
+            "cashierName" to trx.cashierName.take(100),
             "deleted" to false,
             "deletedAtMillis" to 0L,
             "createdAt" to FieldValue.serverTimestamp()
@@ -1723,7 +1724,12 @@ class RentTapRepository(
         docPath = ref.path
         oldTrx = ref.get().await().toObject(RentalTransaction::class.java)
         previousCustomerId = oldTrx?.customerId.orEmpty()
-        ref.update(mutableFields).await()
+        val updatePayload = if (oldTrx?.cashierName.isNullOrBlank() && trx.cashierName.isNotBlank()) {
+          mutableFields + mapOf("cashierName" to trx.cashierName.take(100))
+        } else {
+          mutableFields
+        }
+        ref.update(updatePayload).await()
       }
 
       applyStockDeltaForItems(
@@ -2115,6 +2121,7 @@ class RentTapRepository(
             "customerId" to trx.customerId.take(128),
             "customerName" to trx.customerName.take(100),
             "customerPhone" to trx.customerPhone.take(30),
+            "cashierName" to trx.cashierName.take(100),
             "deliveryEnabled" to trx.deliveryEnabled,
             "paymentStatus" to safePaymentStatus(trx.paymentStatus),
             "transactionStatus" to safeTransactionStatus(trx.transactionStatus),

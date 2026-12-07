@@ -931,7 +931,7 @@ fun buildFormattedReceiptText(
     sb.appendLine("${if (isEn) "Return" else "Kembali"}: ${formatFullDateTime(trx.endMillis)}")
   }
   if (!profile.receiptHideCashier) {
-    sb.appendLine("${if (isEn) "Cashier" else "Kasir"}: ${profile.ownerName.ifBlank { "Pemilik" }}")
+    sb.appendLine("${if (isEn) "Cashier" else "Kasir"}: ${trx.cashierName.ifBlank { profile.ownerName.ifBlank { "Pemilik" } }}")
   }
   if (!profile.receiptHideCustomerName && trx.customerName.isNotBlank()) {
     sb.appendLine("${if (isEn) "Customer" else "Pelanggan"}: ${trx.customerName}")
@@ -1440,7 +1440,7 @@ fun VisualReceiptInvoiceDialog(
               InvoiceMetaRow("No. Handphone", trx.customerPhone)
             }
             if (!isInvoice && !profile.receiptHideCashier) {
-              InvoiceMetaRow("Kasir", profile.ownerName.ifBlank { "Pemilik" })
+              InvoiceMetaRow("Kasir", trx.cashierName.ifBlank { profile.ownerName.ifBlank { "Pemilik" } })
             }
 
             HorizontalDivider(color = DividerLight)

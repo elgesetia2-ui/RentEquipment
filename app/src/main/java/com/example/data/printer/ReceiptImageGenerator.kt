@@ -326,7 +326,7 @@ object ReceiptImageGenerator {
       drawMetaRow(if (isEn) "Phone" else "No. Handphone", normalizedCustomerPhone, bodyPaint, bodyPaint)
     }
     if (!profile.receiptHideCashier) {
-      drawMetaRow(if (isEn) "Cashier" else "Kasir", profile.ownerName.ifBlank { "Pemilik" }, bodyPaint, bodyPaint)
+      drawMetaRow(if (isEn) "Cashier" else "Kasir", trx.cashierName.ifBlank { profile.ownerName.ifBlank { "Pemilik" } }, bodyPaint, bodyPaint)
     }
     if (!trx.saleOnly && trx.collateralName.isNotBlank()) {
       drawMetaRow(if (isEn) "Collateral" else "Jaminan", trx.collateralName, bodyPaint, bodyPaint)

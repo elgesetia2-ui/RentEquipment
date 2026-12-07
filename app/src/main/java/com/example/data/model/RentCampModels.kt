@@ -1142,6 +1142,7 @@ data class RentalTransaction(
   val customerId: String = "",
   val customerName: String = "",
   val customerPhone: String = "",
+  val cashierName: String = "",
   val deliveryEnabled: Boolean = false,
   val paymentStatus: String = "Lunas",
   val transactionStatus: String = "Aktif",

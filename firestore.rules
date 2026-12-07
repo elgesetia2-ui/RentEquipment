@@ -255,7 +255,8 @@ service cloud.firestore {
         data.totalAmount is int && data.totalAmount >= 0 && data.totalAmount <= 10000000000 &&
         (!('items' in data) || (data.items is list && data.items.size() <= 50)) &&
         (!('extraFees' in data) || (data.extraFees is list && data.extraFees.size() <= 20)) &&
-        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500));
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        (!('cashierName' in data) || (data.cashierName is string && data.cashierName.size() <= 100));
     }
 
     match /employeeDirectory/{email} {

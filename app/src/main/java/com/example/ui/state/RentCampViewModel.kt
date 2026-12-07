@@ -1162,30 +1162,45 @@ class RentTapViewModel(
   fun saveTransaction(trx: RentalTransaction, onSaved: (String) -> Unit = {}) {
     val activeState = (workspaceState.value as? UiState.Success)?.data
     val profile = activeState?.profile ?: currentPreviewSnapshot().profile
+    val activeOp = activeState?.activeOperator ?: _activeOperator.value
+    val fallbackOwner = profile.ownerName.ifBlank { "Pemilik" }
+    val resolvedOperatorName = if (
+      activeOp.isAdmin && (activeOp.displayName.isBlank() || activeOp.displayName == "Admin / Pemilik")
+    ) {
+      fallbackOwner
+    } else {
+      activeOp.displayName.ifBlank { fallbackOwner }
+    }
+    val effectiveTrx = if (trx.cashierName.isBlank()) {
+      trx.copy(cashierName = resolvedOperatorName)
+    } else {
+      trx
+    }
     val pointsAwarded = if (
-      trx.id.isBlank() &&
+      effectiveTrx.id.isBlank() &&
       profile.pointsEnabled &&
       profile.pointsPerRupiah > 0L &&
-      trx.customerId.isNotBlank() &&
-      trx.transactionStatus != "Dibatalkan"
+      effectiveTrx.customerId.isNotBlank() &&
+      effectiveTrx.transactionStatus != "Dibatalkan"
     ) {
-      (trx.totalAmount / profile.pointsPerRupiah).coerceAtLeast(0L)
+      (effectiveTrx.totalAmount / profile.pointsPerRupiah).coerceAtLeast(0L)
     } else {
       0L
     }
 
     if (isPreviewMode || repository == null) {
-      val savedId = trx.id.ifBlank { UUID.randomUUID().toString() }
-      val shouldDeductNow = trx.transactionStatus != "Dibatalkan"
+      val savedId = effectiveTrx.id.ifBlank { UUID.randomUUID().toString() }
+      val shouldDeductNow = effectiveTrx.transactionStatus != "Dibatalkan"
       updateActivePreviewWorkspace { ws ->
         val oldTrx = ws.transactions.find { it.id == savedId }
-        val item = trx.copy(
+        val item = effectiveTrx.copy(
           id = savedId,
           userId = currentUserId,
+          cashierName = oldTrx?.cashierName?.takeIf { it.isNotBlank() } ?: effectiveTrx.cashierName,
           stockDeducted = shouldDeductNow,
           createdAt = oldTrx?.createdAt ?: Timestamp.now()
         )
-        val updated = if (trx.id.isBlank()) ws.transactions + item else ws.transactions.map { if (it.id == savedId) item else it }
+        val updated = if (effectiveTrx.id.isBlank()) ws.transactions + item else ws.transactions.map { if (it.id == savedId) item else it }
         val updatedProducts = applyPreviewStockDelta(
           products = ws.products,
           packages = ws.packages,
@@ -1194,7 +1209,7 @@ class RentTapViewModel(
           newItems = item.items,
           shouldDeduct = shouldDeductNow
         )
-        var updatedCustomers = recalculatePreviewCustomers(ws.customers, updated, pointsCustomerId = trx.customerId, pointsAwarded = pointsAwarded)
+        var updatedCustomers = recalculatePreviewCustomers(ws.customers, updated, pointsCustomerId = effectiveTrx.customerId, pointsAwarded = pointsAwarded)
         if (oldTrx != null && oldTrx.rewardVoucherId.isNotBlank() &&
           (oldTrx.rewardVoucherId != item.rewardVoucherId || !shouldDeductNow || oldTrx.customerId != item.customerId)
         ) {
@@ -1214,7 +1229,7 @@ class RentTapViewModel(
       return
     }
     viewModelScope.launch {
-      repository.saveTransaction(trx, pointsAwarded)
+      repository.saveTransaction(effectiveTrx, pointsAwarded)
         .onSuccess { savedId ->
           _messages.tryEmit("Transaksi berhasil disimpan")
           onSaved(savedId)

@@ -2259,6 +2259,15 @@ fun TambahTransaksiScreen(
                     prefix = workspace.profile.receiptCustomPrefix,
                     city = workspace.profile.city
                   )
+                  val op = workspace.activeOperator
+                  val fallbackOwnerName = workspace.profile.ownerName.ifBlank { "Pemilik" }
+                  val resolvedCashierName = existing?.cashierName?.takeIf { it.isNotBlank() } ?: if (
+                    op.isAdmin && (op.displayName.isBlank() || op.displayName == "Admin / Pemilik")
+                  ) {
+                    fallbackOwnerName
+                  } else {
+                    op.displayName.ifBlank { fallbackOwnerName }
+                  }
                   val trx = RentalTransaction(
                     id = existing?.id ?: "",
                     receiptNumber = receiptNo,
@@ -2271,6 +2280,7 @@ fun TambahTransaksiScreen(
                     customerId = resolvedCustomerId,
                     customerName = selectedCustomerName.ifBlank { "Umum / Non-Member" },
                     customerPhone = normalizePhoneTo62(selectedCustomerPhone),
+                    cashierName = resolvedCashierName,
                     deliveryEnabled = deliveryEnabled,
                     paymentStatus = effectivePaymentStatus,
                     transactionStatus = effectiveTrxStatus,

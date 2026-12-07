@@ -230,7 +230,7 @@ class EscPosBuilder(private val charset: Charset = Charset.forName("CP437")) {
         builder.twoColumn("Kembali:", formatFullDateTime(trx.endMillis), cols)
       }
       if (!profile.receiptHideCashier) {
-        builder.twoColumn("Kasir:", profile.ownerName.ifBlank { "Petugas Kasir" }, cols)
+        builder.twoColumn("Kasir:", trx.cashierName.ifBlank { profile.ownerName.ifBlank { "Petugas Kasir" } }, cols)
       }
       if (!hideCustomer && trx.customerName.isNotBlank()) {
         builder.twoColumn("Pelanggan:", trx.customerName, cols)

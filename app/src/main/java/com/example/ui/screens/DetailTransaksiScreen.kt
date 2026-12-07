@@ -295,6 +295,9 @@ fun DetailTransaksiScreen(
           if (effectivePhone.isNotBlank()) {
             Text("HP: $effectivePhone", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
           }
+          if (trx.cashierName.isNotBlank()) {
+            Text("Kasir: ${trx.cashierName}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+          }
           Text(
             text = "Mulai: ${formatFullDateTime(trx.startMillis)}",
             style = MaterialTheme.typography.bodySmall,
