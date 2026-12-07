@@ -40,6 +40,13 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `product model retains costPrice correctly`() {
+    val prod = com.example.data.model.Product(name = "Tenda", costPrice = 75000L, salePrice = 150000L)
+    assertEquals(75000L, prod.costPrice)
+    assertEquals(150000L, prod.salePrice)
+  }
+
+  @Test
   fun `compressToDataUri and resolveImageModel roundtrip logo bitmap`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val srcBitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {

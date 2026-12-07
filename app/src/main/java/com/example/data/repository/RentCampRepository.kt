@@ -882,6 +882,7 @@ class RentTapRepository(
         "rentPrice" to product.rentPrice.coerceIn(0L, 1_000_000_000L),
         "rentUnit" to safeRentUnit(product.rentUnit),
         "salePrice" to product.salePrice.coerceIn(0L, 1_000_000_000L),
+        "costPrice" to product.costPrice.coerceIn(0L, 1_000_000_000L),
         "description" to product.description.take(500),
         "useStock" to product.useStock,
         "stock" to product.stock.coerceIn(0L, 1_000_000L),
