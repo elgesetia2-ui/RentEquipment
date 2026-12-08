@@ -279,7 +279,9 @@ object ReceiptImageGenerator {
         canvas.translate(centerX - logoSize / 2f, y)
         canvas.drawCircle(logoSize / 2f, logoSize / 2f, logoSize / 2f, imgPaint)
         canvas.restore()
-        scaled.recycle()
+        if (scaled !== logoBitmap) {
+          scaled.recycle()
+        }
 
         val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
           color = COLOR_BURGUNDY

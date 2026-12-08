@@ -1017,12 +1017,13 @@ class RentTapRepository(
   // --- CATEGORIES ---
   suspend fun saveCategory(id: String?, name: String): Result<Unit> {
     val cleanName = name.trim().take(80)
-    require(cleanName.isNotBlank()) { "Nama kategori wajib diisi." }
     val wsId = _activeWorkspaceId.value
     var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/categories"
     return try {
+      require(cleanName.isNotBlank()) { "Nama kategori wajib diisi." }
       val uid = requireWorkspaceOwnerUid()
-      val col = workspaceRoot(uid, wsId).collection("categories")
+      val root = workspaceRoot(uid, wsId)
+      val col = root.collection("categories")
       if (id.isNullOrBlank()) {
         val ref = col.document()
         docPath = ref.path
@@ -1037,7 +1038,34 @@ class RentTapRepository(
       } else {
         val ref = col.document(id)
         docPath = ref.path
+        val existingCatSnap = try {
+          ref.get().await()
+        } catch (_: Exception) {
+          null
+        }
+        val oldName = existingCatSnap?.getString("name")?.trim().orEmpty()
         ref.update(mapOf("name" to cleanName, "updatedAt" to FieldValue.serverTimestamp())).await()
+
+        val productDocs = root.collection("products").get().await().documents
+        val matchingProducts = productDocs.filter { pDoc ->
+          val pCatId = pDoc.getString("categoryId").orEmpty()
+          val pCatName = pDoc.getString("categoryName").orEmpty().trim()
+          pCatId == id || (pCatId.isBlank() && oldName.isNotBlank() && pCatName.equals(oldName, ignoreCase = true))
+        }
+        matchingProducts.chunked(400).forEach { chunk ->
+          val batch = db.batch()
+          chunk.forEach { pDoc ->
+            batch.update(
+              pDoc.reference,
+              mapOf(
+                "categoryId" to id,
+                "categoryName" to cleanName,
+                "updatedAt" to FieldValue.serverTimestamp()
+              )
+            )
+          }
+          batch.commit().await()
+        }
       }
       Result.success(Unit)
     } catch (e: CancellationException) {
@@ -1054,10 +1082,10 @@ class RentTapRepository(
   // --- PRODUCTS ---
   suspend fun saveProduct(product: Product): Result<Unit> {
     val cleanName = product.name.trim().take(120)
-    require(cleanName.isNotBlank()) { "Nama produk wajib diisi." }
     val wsId = _activeWorkspaceId.value
     var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/products"
     return try {
+      require(cleanName.isNotBlank()) { "Nama produk wajib diisi." }
       val uid = requireWorkspaceOwnerUid()
       val col = workspaceRoot(uid, wsId).collection("products")
       val baseFields = mapOf(
@@ -1107,10 +1135,10 @@ class RentTapRepository(
   // --- PACKAGES ---
   suspend fun savePackage(pkg: ProductPackage): Result<Unit> {
     val cleanName = pkg.name.trim().take(120)
-    require(cleanName.isNotBlank()) { "Nama paket wajib diisi." }
     val wsId = _activeWorkspaceId.value
     var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/packages"
     return try {
+      require(cleanName.isNotBlank()) { "Nama paket wajib diisi." }
       val uid = requireWorkspaceOwnerUid()
       val col = workspaceRoot(uid, wsId).collection("packages")
       val baseFields = mapOf(
@@ -1149,11 +1177,11 @@ class RentTapRepository(
   suspend fun saveCustomer(customer: Customer): Result<Customer> {
     val cleanName = customer.name.trim().take(100)
     val cleanPhone = normalizePhoneTo62(customer.phone).take(30)
-    require(cleanName.isNotBlank()) { "Nama pelanggan wajib diisi." }
-    require(cleanPhone.isNotBlank()) { "Nomor handphone wajib diisi." }
     val wsId = _activeWorkspaceId.value
     var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/customers"
     return try {
+      require(cleanName.isNotBlank()) { "Nama pelanggan wajib diisi." }
+      require(cleanPhone.isNotBlank()) { "Nomor handphone wajib diisi." }
       val uid = requireWorkspaceOwnerUid()
       val root = workspaceRoot(uid, wsId)
       val col = root.collection("customers")
@@ -1235,11 +1263,11 @@ class RentTapRepository(
     val cleanPhone = normalizePhoneTo08(employee.phone).take(30)
     val cleanEmail = normalizeEmail(employee.email).take(150)
     val cleanRole = employee.role.ifBlank { "Kasir" }.take(50)
-    require(cleanName.isNotBlank()) { "Nama karyawan wajib diisi." }
-    require(cleanPhone.isNotBlank()) { "Nomor handphone wajib diisi." }
     val wsId = _activeWorkspaceId.value
     var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/employees"
     return try {
+      require(cleanName.isNotBlank()) { "Nama karyawan wajib diisi." }
+      require(cleanPhone.isNotBlank()) { "Nomor handphone wajib diisi." }
       if (!isWorkspaceOwner()) {
         return Result.failure(IllegalStateException("Hanya akun Pemilik usaha yang dapat mengelola data karyawan."))
       }
@@ -1368,10 +1396,10 @@ class RentTapRepository(
   suspend fun savePromo(promo: Promo): Result<Unit> {
     val cleanCode = promo.code.trim().uppercase().take(40)
     val cleanName = promo.name.trim().take(100)
-    require(cleanCode.isNotBlank() && cleanName.isNotBlank()) { "Kode dan nama promo wajib diisi." }
     val wsId = _activeWorkspaceId.value
     var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/promos"
     return try {
+      require(cleanCode.isNotBlank() && cleanName.isNotBlank()) { "Kode dan nama promo wajib diisi." }
       val uid = requireWorkspaceOwnerUid()
       val col = workspaceRoot(uid, wsId).collection("promos")
       val baseFields = mapOf(
@@ -1415,10 +1443,10 @@ class RentTapRepository(
   // --- CASHBOOKS & ENTRIES ---
   suspend fun saveCashbook(cashbook: Cashbook): Result<Unit> {
     val cleanName = cashbook.name.trim().take(80)
-    require(cleanName.isNotBlank()) { "Nama buku kas wajib diisi." }
     val wsId = _activeWorkspaceId.value
     var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/cashbooks"
     return try {
+      require(cleanName.isNotBlank()) { "Nama buku kas wajib diisi." }
       val uid = requireWorkspaceOwnerUid()
       val col = workspaceRoot(uid, wsId).collection("cashbooks")
       val baseFields = mapOf(
@@ -1450,10 +1478,10 @@ class RentTapRepository(
 
   suspend fun saveCashEntry(entry: CashEntry): Result<Unit> {
     val cleanTitle = entry.title.trim().take(120)
-    require(cleanTitle.isNotBlank()) { "Judul catatan kas wajib diisi." }
     val wsId = _activeWorkspaceId.value
     var docPath = "users/${resolvedWorkspaceOwnerUid ?: auth.currentUser?.uid ?: "unauthenticated"}/cashEntries"
     return try {
+      require(cleanTitle.isNotBlank()) { "Judul catatan kas wajib diisi." }
       val uid = requireWorkspaceOwnerUid()
       val col = workspaceRoot(uid, wsId).collection("cashEntries")
       val baseFields = mapOf(

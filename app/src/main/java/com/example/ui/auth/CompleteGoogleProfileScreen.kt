@@ -66,7 +66,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
-import androidx.credentials.CredentialManager
 import com.example.data.model.BusinessProfile
 import com.example.data.model.INDONESIA_CITY_OPTIONS
 import com.example.data.model.normalizeEmail
@@ -95,7 +94,6 @@ fun CompleteGoogleProfileScreen(
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
-  val credentialManager = remember(context) { CredentialManager.create(context) }
   val firebaseUser = Firebase.auth.currentUser
 
   var businessName by remember(profile.businessName) { mutableStateOf(profile.businessName) }

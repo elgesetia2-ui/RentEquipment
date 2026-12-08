@@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +43,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Edit
@@ -131,11 +135,20 @@ fun ProdukScreen(
   BackHandler { onBack() }
   var selectedTab by remember { mutableIntStateOf(0) }
   var searchQuery by remember { mutableStateOf("") }
-  var selectedCategory by remember { mutableStateOf("") }
+  var selectedCategoryId by remember { mutableStateOf("") }
+  var selectedCategoryName by remember { mutableStateOf("") }
   var showCategoryMenu by remember { mutableStateOf(false) }
   var onlyForSale by remember { mutableStateOf(false) }
   var sortOrder by remember { mutableStateOf("Nama A-Z") }
   var showSortMenu by remember { mutableStateOf(false) }
+
+  val activeCategoryLabel = remember(selectedCategoryId, selectedCategoryName, workspace.categories) {
+    if (selectedCategoryId.isNotBlank()) {
+      workspace.categories.find { it.id == selectedCategoryId }?.name ?: selectedCategoryName
+    } else {
+      selectedCategoryName
+    }
+  }
 
   // Action sheet & delete state
   var selectedProductForAction by remember { mutableStateOf<Product?>(null) }
@@ -147,7 +160,8 @@ fun ProdukScreen(
     workspace.products,
     selectedTab,
     searchQuery,
-    selectedCategory,
+    selectedCategoryId,
+    activeCategoryLabel,
     onlyForSale,
     sortOrder
   ) {
@@ -156,7 +170,9 @@ fun ProdukScreen(
       val searchMatch = searchQuery.isBlank() ||
         prod.name.contains(searchQuery, ignoreCase = true) ||
         prod.description.contains(searchQuery, ignoreCase = true)
-      val catMatch = selectedCategory.isBlank() || prod.categoryName == selectedCategory
+      val catMatch = (selectedCategoryId.isBlank() && activeCategoryLabel.isBlank()) ||
+        (selectedCategoryId.isNotBlank() && prod.categoryId == selectedCategoryId) ||
+        (activeCategoryLabel.isNotBlank() && prod.categoryName.equals(activeCategoryLabel, ignoreCase = true))
       val saleMatch = !onlyForSale || prod.forSale
       tabMatch && searchMatch && catMatch && saleMatch
     }
@@ -286,9 +302,9 @@ fun ProdukScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
               ) {
                 Text(
-                  text = selectedCategory.ifBlank { "Pilih Kategori Produk" },
+                  text = activeCategoryLabel.ifBlank { "Pilih Kategori Produk" },
                   style = MaterialTheme.typography.bodyMedium,
-                  color = if (selectedCategory.isBlank()) TextSecondary else TextPrimary,
+                  color = if (activeCategoryLabel.isBlank()) TextSecondary else TextPrimary,
                   maxLines = 1
                 )
                 Icon(
@@ -298,7 +314,7 @@ fun ProdukScreen(
                   modifier = Modifier.size(20.dp)
                 )
               }
-              if (selectedCategory.isNotBlank()) {
+              if (activeCategoryLabel.isNotBlank() || selectedCategoryId.isNotBlank()) {
                 Box(
                   modifier = Modifier
                     .width(1.dp)
@@ -306,7 +322,10 @@ fun ProdukScreen(
                     .background(CardBorderLight)
                 )
                 IconButton(
-                  onClick = { selectedCategory = "" },
+                  onClick = {
+                    selectedCategoryId = ""
+                    selectedCategoryName = ""
+                  },
                   modifier = Modifier.size(36.dp)
                 ) {
                   Icon(
@@ -317,21 +336,6 @@ fun ProdukScreen(
                   )
                 }
               }
-            }
-          }
-          DropdownMenu(
-            expanded = showCategoryMenu,
-            onDismissRequest = { showCategoryMenu = false },
-            containerColor = SurfaceWhite
-          ) {
-            workspace.categories.forEach { cat ->
-              DropdownMenuItem(
-                text = { Text(cat.name) },
-                onClick = {
-                  selectedCategory = cat.name
-                  showCategoryMenu = false
-                }
-              )
             }
           }
         }
@@ -617,9 +621,105 @@ fun ProdukScreen(
     }
   }
 
+  if (showCategoryMenu) {
+    var categoryQuery by remember { mutableStateOf("") }
+    val filteredCategories = remember(categoryQuery, workspace.categories) {
+      if (categoryQuery.isBlank()) workspace.categories
+      else workspace.categories.filter { it.name.contains(categoryQuery, ignoreCase = true) }
+    }
+    AlertDialog(
+      onDismissRequest = { showCategoryMenu = false },
+      properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true),
+      title = {
+        Text(
+          text = "Pilih Kategori Produk",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold
+        )
+      },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          RentTapTextField(
+            value = categoryQuery,
+            onValueChange = { categoryQuery = it },
+            placeholder = "Cari kategori...",
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary) }
+          )
+          LazyColumn(
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(max = 300.dp)
+          ) {
+            if (categoryQuery.isBlank()) {
+              item {
+                Column {
+                  Text(
+                    text = "Semua Kategori",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (selectedCategoryId.isBlank() && activeCategoryLabel.isBlank()) BurgundyPrimary else TextPrimary,
+                    fontWeight = if (selectedCategoryId.isBlank() && activeCategoryLabel.isBlank()) FontWeight.SemiBold else FontWeight.Normal,
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .clickable {
+                        selectedCategoryId = ""
+                        selectedCategoryName = ""
+                        showCategoryMenu = false
+                      }
+                      .padding(vertical = 12.dp, horizontal = 4.dp)
+                  )
+                  HorizontalDivider(color = DividerLight)
+                }
+              }
+            }
+            items(filteredCategories) { cat ->
+              Column {
+                val isSelected = cat.id == selectedCategoryId ||
+                  (selectedCategoryId.isBlank() && cat.name.equals(activeCategoryLabel, ignoreCase = true))
+                Text(
+                  text = cat.name,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = if (isSelected) BurgundyPrimary else TextPrimary,
+                  fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                      selectedCategoryId = cat.id
+                      selectedCategoryName = cat.name
+                      showCategoryMenu = false
+                    }
+                    .padding(vertical = 12.dp, horizontal = 4.dp)
+                )
+                HorizontalDivider(color = DividerLight)
+              }
+            }
+            if (filteredCategories.isEmpty()) {
+              item {
+                Text(
+                  text = "Tidak ada kategori ditemukan",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = TextSecondary,
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 16.dp),
+                  textAlign = TextAlign.Center
+                )
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showCategoryMenu = false }) {
+          Text("Tutup", color = TextSecondary)
+        }
+      }
+    )
+  }
+
   selectedProductForDetail?.let { prod ->
     DetailProdukDialog(
       product = prod,
+      categories = workspace.categories,
       operator = workspace.activeOperator,
       onDismiss = { selectedProductForDetail = null },
       onEdit = onEditProduct,
@@ -631,6 +731,7 @@ fun ProdukScreen(
 @Composable
 fun DetailProdukDialog(
   product: Product,
+  categories: List<com.example.data.model.Category> = emptyList(),
   operator: com.example.data.model.ActiveOperatorSession = com.example.data.model.ActiveOperatorSession(),
   onDismiss: () -> Unit,
   onEdit: (String) -> Unit,
@@ -792,8 +893,15 @@ fun DetailProdukDialog(
         Spacer(Modifier.height(4.dp))
 
         // Product Spec Rows (matching screenshot exactly)
+        val resolvedCategoryName = remember(product.categoryId, product.categoryName, categories) {
+          if (product.categoryId.isNotBlank()) {
+            categories.find { it.id == product.categoryId }?.name ?: product.categoryName
+          } else {
+            product.categoryName
+          }
+        }
         ProductDetailRow("Nama Produk", product.name)
-        ProductDetailRow("Kategori Produk", product.categoryName.ifBlank { "-" })
+        ProductDetailRow("Kategori Produk", resolvedCategoryName.ifBlank { "-" })
         val jenis = when {
           product.forRent && product.forSale -> "Disewakan & Dijual"
           product.forRent -> "Disewakan"
@@ -936,6 +1044,7 @@ fun DetailProdukScreen(
     if (product != null) {
       DetailProdukDialog(
         product = product,
+        categories = workspace.categories,
         operator = workspace.activeOperator,
         onDismiss = onBack,
         onEdit = onEdit,
@@ -975,7 +1084,12 @@ fun TambahProdukScreen(
     mutableStateOf(if (isCopy && existing != null) "${existing.name} (Salinan)" else (existing?.name ?: "")) 
   }
   var selectedCategoryId by remember(existing) { mutableStateOf(existing?.categoryId ?: "") }
-  var selectedCategoryName by remember(existing) { mutableStateOf(existing?.categoryName ?: "") }
+  var selectedCategoryName by remember(existing, workspace.categories) {
+    val liveName = if (!existing?.categoryId.isNullOrBlank()) {
+      workspace.categories.find { it.id == existing?.categoryId }?.name
+    } else null
+    mutableStateOf(liveName ?: existing?.categoryName ?: "")
+  }
   var showCategoryMenu by remember { mutableStateOf(false) }
 
   var description by remember(existing) { mutableStateOf(existing?.description ?: "") }
@@ -1106,81 +1220,135 @@ fun TambahProdukScreen(
         )
       }
 
-      // 3. Kategori Produk (Selector with arrow and 'x' button inside, matching Screenshot 2)
+      // 3. Kategori Produk (Selector with arrow and 'x' button inside, opening searchable AlertDialog popup)
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         RentTapFieldLabel("Kategori Produk")
-        Box(modifier = Modifier.fillMaxWidth()) {
-          Surface(
-            shape = RoundedCornerShape(8.dp),
-            border = BorderStroke(1.dp, CardBorderLight),
-            color = SurfaceWhite,
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(50.dp)
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          border = BorderStroke(1.dp, CardBorderLight),
+          color = SurfaceWhite,
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(50.dp)
+        ) {
+          Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically
           ) {
             Row(
-              modifier = Modifier.fillMaxSize(),
-              verticalAlignment = Alignment.CenterVertically
+              modifier = Modifier
+                .weight(1f)
+                .clickable { showCategoryMenu = true }
+                .padding(horizontal = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween
             ) {
-              Row(
-                modifier = Modifier
-                  .weight(1f)
-                  .clickable { showCategoryMenu = true }
-                  .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-              ) {
-                Text(
-                  text = selectedCategoryName.ifBlank { "Pilih Kategori" },
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = if (selectedCategoryName.isBlank()) TextSecondary else TextPrimary
-                )
-                Icon(
-                  imageVector = Icons.Default.KeyboardArrowDown,
-                  contentDescription = null,
-                  tint = TextSecondary,
-                  modifier = Modifier.size(20.dp)
-                )
-              }
-              Box(
-                modifier = Modifier
-                  .width(1.dp)
-                  .height(30.dp)
-                  .background(CardBorderLight)
+              Text(
+                text = selectedCategoryName.ifBlank { "Pilih Kategori" },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (selectedCategoryName.isBlank()) TextSecondary else TextPrimary
               )
-              IconButton(
-                onClick = {
-                  selectedCategoryId = ""
-                  selectedCategoryName = ""
-                },
-                modifier = Modifier.size(48.dp)
-              ) {
-                Icon(
-                  imageVector = Icons.Default.Close,
-                  contentDescription = "Hapus Kategori",
-                  tint = TextSecondary,
-                  modifier = Modifier.size(18.dp)
-                )
-              }
+              Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                tint = TextSecondary,
+                modifier = Modifier.size(20.dp)
+              )
             }
-          }
-          DropdownMenu(
-            expanded = showCategoryMenu,
-            onDismissRequest = { showCategoryMenu = false },
-            containerColor = SurfaceWhite
-          ) {
-            workspace.categories.forEach { cat ->
-              DropdownMenuItem(
-                text = { Text(cat.name) },
-                onClick = {
-                  selectedCategoryId = cat.id
-                  selectedCategoryName = cat.name
-                  showCategoryMenu = false
-                }
+            Box(
+              modifier = Modifier
+                .width(1.dp)
+                .height(30.dp)
+                .background(CardBorderLight)
+            )
+            IconButton(
+              onClick = {
+                selectedCategoryId = ""
+                selectedCategoryName = ""
+              },
+              modifier = Modifier.size(48.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Hapus Kategori",
+                tint = TextSecondary,
+                modifier = Modifier.size(18.dp)
               )
             }
           }
         }
+      }
+
+      if (showCategoryMenu) {
+        var categoryQuery by remember { mutableStateOf("") }
+        val filteredCategories = remember(categoryQuery, workspace.categories) {
+          if (categoryQuery.isBlank()) workspace.categories
+          else workspace.categories.filter { it.name.contains(categoryQuery, ignoreCase = true) }
+        }
+        AlertDialog(
+          onDismissRequest = { showCategoryMenu = false },
+          properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true),
+          title = {
+            Text(
+              text = "Pilih Kategori Produk",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold
+            )
+          },
+          text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              RentTapTextField(
+                value = categoryQuery,
+                onValueChange = { categoryQuery = it },
+                placeholder = "Cari kategori...",
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary) }
+              )
+              LazyColumn(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .heightIn(max = 300.dp)
+              ) {
+                items(filteredCategories) { cat ->
+                  Column {
+                    Text(
+                      text = cat.name,
+                      style = MaterialTheme.typography.bodyMedium,
+                      color = if (cat.id == selectedCategoryId) BurgundyPrimary else TextPrimary,
+                      fontWeight = if (cat.id == selectedCategoryId) FontWeight.SemiBold else FontWeight.Normal,
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                          selectedCategoryId = cat.id
+                          selectedCategoryName = cat.name
+                          showCategoryMenu = false
+                        }
+                        .padding(vertical = 12.dp, horizontal = 4.dp)
+                    )
+                    HorizontalDivider(color = DividerLight)
+                  }
+                }
+                if (filteredCategories.isEmpty()) {
+                  item {
+                    Text(
+                      text = "Tidak ada kategori ditemukan",
+                      style = MaterialTheme.typography.bodyMedium,
+                      color = TextSecondary,
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 16.dp),
+                      textAlign = TextAlign.Center
+                    )
+                  }
+                }
+              }
+            }
+          },
+          confirmButton = {
+            TextButton(onClick = { showCategoryMenu = false }) {
+              Text("Tutup", color = TextSecondary)
+            }
+          }
+        )
       }
 
       // 4. Deskripsi

@@ -1014,12 +1014,20 @@ fun buildFormattedReceiptText(
 }
 
 fun sharePlainText(context: Context, title: String, content: String) {
+  val launchContext = context.findActivityOrNull() ?: context
   val intent = Intent(Intent.ACTION_SEND).apply {
     type = "text/plain"
     putExtra(Intent.EXTRA_SUBJECT, title)
     putExtra(Intent.EXTRA_TEXT, content)
   }
-  context.startActivity(Intent.createChooser(intent, title))
+  val chooser = Intent.createChooser(intent, title).apply {
+    if (launchContext !is Activity) {
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+  }
+  try {
+    launchContext.startActivity(chooser)
+  } catch (_: Exception) {}
 }
 
 fun sendViaWhatsAppOrShare(context: Context, phone: String, text: String) {
@@ -1138,7 +1146,9 @@ fun sendReceiptImageViaWhatsAppOrShare(
     clipData = sharedClip
     addFlags(uriGrantFlags or newTaskFlag)
   }
-  launchContext.startActivity(chooser)
+  try {
+    launchContext.startActivity(chooser)
+  } catch (_: Exception) {}
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

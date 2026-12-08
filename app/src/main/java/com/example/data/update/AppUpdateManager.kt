@@ -67,58 +67,59 @@ data class AppUpdateInfo(
     forceUpdate || currentCode < minSupportedVersionCode
 }
 
+val CANDIDATE_VERSION_URLS = listOf(
+  "https://raw.githubusercontent.com/elgesetia2-ui/RentEquipment/main/version.json",
+  "https://raw.githubusercontent.com/elgesetia2-ui/RentEquipment/main/app/src/main/assets/version.json",
+  "https://raw.githubusercontent.com/elgesetia2-ui/RentEquipment/master/version.json",
+  "https://raw.githubusercontent.com/elgesetia2-ui/sewaoutdoor/main/version.json",
+  "https://raw.githubusercontent.com/elgesetia2-ui/sewaoutdoor/main/app/src/main/assets/version.json",
+  "https://raw.githubusercontent.com/elgesetia2-ui/sewaoutdoor/master/version.json"
+)
+
 suspend fun fetchAppUpdateInfo(
   context: Context? = null,
-  rawUrl: String = DEFAULT_RAW_VERSION_URL
+  rawUrl: String? = null
 ): Result<AppUpdateInfo> = withContext(Dispatchers.IO) {
-  try {
-    var currentUrl = rawUrl
-    var connection: HttpURLConnection
-    var responseCode: Int
-    var redirectCount = 0
-
-    while (true) {
-      connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 5000
-        readTimeout = 5000
-        requestMethod = "GET"
-        instanceFollowRedirects = true
-        setRequestProperty("Accept", "application/json")
-        setRequestProperty("User-Agent", "RentCamp-App")
-      }
-      responseCode = connection.responseCode
-      if ((responseCode == HttpURLConnection.HTTP_MOVED_TEMP ||
-           responseCode == HttpURLConnection.HTTP_MOVED_PERM ||
-           responseCode == HttpURLConnection.HTTP_SEE_OTHER) && redirectCount < 3) {
-        val redirectUrl = connection.getHeaderField("Location")
-        if (redirectUrl != null) {
-          currentUrl = redirectUrl
-          redirectCount++
-          continue
-        }
-      }
-      break
-    }
-
-    if (responseCode == HttpURLConnection.HTTP_OK) {
-      val responseText = connection.inputStream.bufferedReader().use { it.readText() }
-      val json = JSONObject(responseText)
-      return@withContext Result.success(parseUpdateJson(json))
-    }
-  } catch (_: Exception) {}
-
-  if (context != null) {
+  val targetUrls = if (!rawUrl.isNullOrBlank()) listOf(rawUrl) else CANDIDATE_VERSION_URLS
+  for (candidate in targetUrls) {
     try {
-      val assetStream = context.assets.open("version.json")
-      val assetJsonText = assetStream.bufferedReader().use { it.readText() }
-      val json = JSONObject(assetJsonText)
-      return@withContext Result.success(parseUpdateJson(json))
-    } catch (e: Exception) {
-      return@withContext Result.failure(e)
-    }
+      var currentUrl = candidate
+      var connection: HttpURLConnection
+      var responseCode: Int
+      var redirectCount = 0
+
+      while (true) {
+        connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+          connectTimeout = 4000
+          readTimeout = 4000
+          requestMethod = "GET"
+          instanceFollowRedirects = true
+          setRequestProperty("Accept", "application/json")
+          setRequestProperty("User-Agent", "RentCamp-App")
+        }
+        responseCode = connection.responseCode
+        if ((responseCode == HttpURLConnection.HTTP_MOVED_TEMP ||
+             responseCode == HttpURLConnection.HTTP_MOVED_PERM ||
+             responseCode == HttpURLConnection.HTTP_SEE_OTHER) && redirectCount < 3) {
+          val redirectUrl = connection.getHeaderField("Location")
+          if (redirectUrl != null) {
+            currentUrl = redirectUrl
+            redirectCount++
+            continue
+          }
+        }
+        break
+      }
+
+      if (responseCode == HttpURLConnection.HTTP_OK) {
+        val responseText = connection.inputStream.bufferedReader().use { it.readText() }
+        val json = JSONObject(responseText)
+        return@withContext Result.success(parseUpdateJson(json))
+      }
+    } catch (_: Exception) {}
   }
 
-  Result.failure(IOException("Failed to fetch update info"))
+  Result.failure(IOException("Gagal mengambil info pembaruan dari GitHub (HTTP 404 / koneksi terputus)."))
 }
 
 private fun parseUpdateJson(json: JSONObject): AppUpdateInfo {

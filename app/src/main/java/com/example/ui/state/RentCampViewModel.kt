@@ -796,12 +796,32 @@ class RentTapViewModel(
       val clean = name.trim()
       if (clean.isBlank()) return
       updateActivePreviewWorkspace { ws ->
-        val updated = if (id.isNullOrBlank()) {
+        val oldName = if (!id.isNullOrBlank()) {
+          ws.categories.find { it.id == id }?.name?.trim().orEmpty()
+        } else ""
+        val updatedCategories = if (id.isNullOrBlank()) {
           ws.categories + Category(id = UUID.randomUUID().toString(), userId = currentUserId, name = clean)
         } else {
           ws.categories.map { if (it.id == id) it.copy(name = clean) else it }
         }
-        ws.copy(categories = updated.sortedBy { it.name.lowercase() })
+        val updatedProducts = if (!id.isNullOrBlank()) {
+          ws.products.map { prod ->
+            val matchesId = prod.categoryId == id
+            val matchesLegacyName = prod.categoryId.isBlank() && oldName.isNotBlank() &&
+              prod.categoryName.equals(oldName, ignoreCase = true)
+            if (matchesId || matchesLegacyName) {
+              prod.copy(categoryId = id, categoryName = clean)
+            } else {
+              prod
+            }
+          }
+        } else {
+          ws.products
+        }
+        ws.copy(
+          categories = updatedCategories.sortedBy { it.name.lowercase() },
+          products = updatedProducts
+        )
       }
       _messages.tryEmit(if (id.isNullOrBlank()) "Kategori ditambahkan" else "Kategori diperbarui")
       onDone()
